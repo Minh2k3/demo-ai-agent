@@ -8,6 +8,8 @@ import json
 import os
 import time
 
+from . import colors
+
 _step = 0
 
 
@@ -29,15 +31,30 @@ def _fmt(obj, limit: int = 300) -> str:
 
 
 def log(caller: str, callee: str, inp, out, ms: float | None = None) -> None:
-    """In 1 block trace."""
+    """In 1 block trace có tô màu theo thành phần."""
     global _step
     if not enabled():
         return
     _step += 1
-    t = f"  ({ms:.0f}ms)" if ms is not None else ""
-    print(f"[{_step}] {caller} ──▶ {callee}{t}")
-    print(f"     in : {_fmt(inp)}")
-    print(f"     out: {_fmt(out)}")
+    is_err = isinstance(out, str) and out.startswith("ERROR")
+    is_skipped = callee == "[skipped]"
+    color = colors.RED if is_err else colors.trace_color(callee)
+    header_styles = (colors.GRAY,) if is_skipped else ((colors.BOLD, color) if color else (colors.BOLD,))
+    header = colors.paint(f"[{_step}] {caller} ──▶ {callee}", *header_styles)
+    timing = colors.paint(f"  ({ms:.0f}ms)", colors.DIM) if ms is not None else ""
+    bar = colors.paint("│", color) if color else "│"
+    in_label = colors.paint("in :", colors.DIM)
+    out_label = colors.paint("out:", colors.RED if is_err else colors.DIM)
+    in_val = colors.paint(_fmt(inp), colors.GRAY) if is_skipped else _fmt(inp)
+    if is_err:
+        out_val = colors.paint(_fmt(out), colors.RED)
+    elif is_skipped:
+        out_val = colors.paint(_fmt(out), colors.GRAY)
+    else:
+        out_val = _fmt(out)
+    print(f"{header}{timing}")
+    print(f"    {bar} {in_label} {in_val}")
+    print(f"    {bar} {out_label} {out_val}")
 
 
 def traced(caller: str, callee: str):

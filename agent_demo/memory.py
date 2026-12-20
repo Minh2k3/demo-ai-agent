@@ -129,33 +129,35 @@ class LongMemory:
         q = f"%{query.strip()}%"
         rows = self.conn.execute(
             "SELECT * FROM memories WHERE fact LIKE ? OR key LIKE ? ORDER BY id LIMIT 20", (q, q)).fetchall()
-        out = "\n".join(f"- {r['fact']}" for r in rows) or "(không có ký ức nào khớp)"
+        out = "\n".join(f"- {r['fact']}" for r in rows) or "(no matching memories)"
         return self._trace("recall", {"query": query}, out, t0)
 
-    def as_prompt(self) -> str:
+    def as_prompt(self, lang: str = "vi") -> str:
         rows = self.all()
         if not rows:
             return ""
         facts = "\n".join(f"- {r['fact']}" for r in rows)
-        return ("\nGhi nhớ dài hạn về người dùng (hãy áp dụng, không hỏi lại những điều đã biết):\n" + facts)
+        if lang == "vi":
+            return "\nGhi nhớ dài hạn về người dùng (hãy áp dụng, không hỏi lại những điều đã biết):\n" + facts
+        return "\nLong-term memories about the user (apply these without asking again):\n" + facts
 
 
 def register_memory_tools(registry, mem: LongMemory) -> None:
     def remember(fact: str, key: str = "") -> str:
-        """Lưu một sự thật/sở thích LÂU DÀI của người dùng để nhớ qua các phiên sau (vd giờ nhắc việc ưa thích).
-        Chỉ lưu thông tin bền vững, không lưu chi tiết tạm thời.
+        """Save a long-term fact or user preference to remember across future sessions (e.g., preferred reminder time).
+        Only store durable information, not temporary details.
 
         Args:
-            fact: câu mô tả ngắn gọn, vd 'Người dùng thích nhắc việc lúc 8h sáng'
-            key: nhãn ngắn để ghi đè khi thông tin thay đổi, vd 'gio_nhac_viec' (có thể để trống)
+            fact: concise description, e.g. 'User prefers reminders at 8am'
+            key: short label used to overwrite when info changes, e.g. 'reminder_time' (optional)
         """
         return mem.remember(fact, key)
 
     def recall(query: str = "") -> str:
-        """Tìm trong ký ức dài hạn các điều đã lưu về người dùng.
+        """Search long-term memories saved about the user.
 
         Args:
-            query: từ khoá cần tìm (để trống = liệt kê tất cả)
+            query: keyword to search for (leave empty to list all)
         """
         return mem.recall(query)
 

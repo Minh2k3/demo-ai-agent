@@ -151,8 +151,13 @@ demo-ai-agent/
     **Cờ CLI (`--flag`) > File `config.toml` > Biến môi trường (`.env`) > Giá trị mặc định**.
   - Khởi tạo các thành phần và tiêm vào `Agent` qua **Dependency Injection** (`build_agent(cfg)`). Khi một thành phần bị tắt, giá trị truyền vào là `None` (hoặc `False`) — không có nhánh logic ngầm.
   - Hỗ trợ 2 chế độ chạy: truyền câu hỏi trực tiếp qua đối số dòng lệnh (one-shot) hoặc bỏ trống để vào REPL tương tác.
-  - Lệnh đặc biệt trong REPL:
-    - `/reset`: Xóa toàn bộ lịch sử hội thoại trong `ConversationMemory`.
+  - Lệnh đặc biệt trong REPL (chạy trực tiếp, không gọi LLM):
+    - `/help`: Xem danh sách các lệnh REPL.
+    - `/reset`: Xóa toàn bộ lịch sử hội thoại trong `ConversationMemory` (short-term memory).
+    - `/todos [all|open|done|overdue]`: Xem nhanh danh sách công việc trong `TodoWorld` theo bộ lọc (mặc định `all`).
+    - `/memories`: Xem danh sách ký ức dài hạn (`LongMemory`) đã lưu.
+    - `/forget <id|all>`: Xóa 1 memory theo ID hoặc xóa toàn bộ bảng `memories`.
+    - `/sql <câu lệnh SQL>`: Chạy trực tiếp câu lệnh SQL lên SQLite DB (`SELECT`/`INSERT`/`UPDATE`/`DELETE`/...).
     - `exit` hoặc `quit` (hoặc `Ctrl+C` / `Ctrl+D`): Thoát chương trình.
 
 **Bảng tham số cấu hình:**
@@ -347,6 +352,9 @@ Chạy từ thư mục `demo-ai-agent/`:
 | **P3** | Agent loop nhiều bước, `loop=off`, `max_steps`, `loop_detected` | `uv run python -m tests.p3_loop --offline` | `uv run python -m tests.p3_loop` |
 | **P4** | SQLite CRUD, lỗi ID không tồn tại, chặn path traversal, `FakeWorld` | `uv run python -m tests.p4_world --offline` | `uv run python -m tests.p4_world` |
 | **P5** | Short-term memory ON vs OFF, trim theo trọn lượt | `uv run python -m tests.p5_memory --offline` | `uv run python -m tests.p5_memory` |
+| **P6** | Long-term memory: `remember`/`recall`, ghi đè theo key, bật/tắt | `uv run python -m tests.p6_longmem --offline` | `uv run python -m tests.p6_longmem` |
+
+> **Kiểm thử chạy tay (Manual Test Cases):** Xem bảng 10 kịch bản bật/tắt thành phần kèm lệnh CLI, prompt mẫu và kết quả kỳ vọng tại [docs/MANUAL_TESTCASES.md](docs/MANUAL_TESTCASES.md).
 
 ---
 

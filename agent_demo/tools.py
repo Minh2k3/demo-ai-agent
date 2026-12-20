@@ -96,16 +96,16 @@ def _eval(node):
 
 
 def calculator(expression: str) -> str:
-    """Tính một biểu thức toán học số học, ví dụ '(17*23)+5'.
+    """Evaluate a basic arithmetic expression, e.g. '(17*23)+5'.
 
     Args:
-        expression: biểu thức, chỉ gồm số và + - * / ** % //
+        expression: math expression containing only numbers and + - * / ** % //
     """
     return str(_eval(ast.parse(expression, mode="eval").body))
 
 
 def get_current_time() -> str:
-    """Lấy ngày giờ hiện tại của máy (định dạng ISO)."""
+    """Get the current local date and time in ISO format."""
     return datetime.now().isoformat(timespec="seconds")
 
 

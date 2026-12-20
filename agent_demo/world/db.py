@@ -138,47 +138,47 @@ def register_todo_tools(registry, world: TodoWorld) -> None:
     """Đăng ký 5 tool thao tác với TodoWorld vào ToolRegistry."""
 
     def add_todo(title: str, due: str = "") -> str:
-        """Thêm một công việc mới vào danh sách TODO.
+        """Add a new task to the TODO list.
 
         Args:
-            title: tiêu đề công việc
-            due: hạn chót dạng YYYY-MM-DD (có thể để trống)
+            title: task title
+            due: optional due date in YYYY-MM-DD format
         """
         return world.add_todo(title, due)
 
     def list_todos(filter: str = "all") -> str:
-        """Liệt kê các công việc TODO hiện có.
+        """List existing TODO tasks.
 
         Args:
-            filter: bộ lọc gồm 'all', 'open', 'done', hoặc 'overdue' (quá hạn)
+            filter: one of 'all', 'open', 'done', or 'overdue'
         """
         return world.list_todos(filter)
 
     def update_todo(todo_id: int, title: str = "", due: str = "", status: str = "") -> str:
-        """Cập nhật tiêu đề, hạn chót hoặc trạng thái của một công việc theo ID.
+        """Update the title, due date, or status of a task by ID.
 
         Args:
-            todo_id: mã số ID của công việc cần cập nhật
-            title: tiêu đề mới (để trống nếu giữ nguyên)
-            due: hạn chót mới dạng YYYY-MM-DD (để trống nếu giữ nguyên)
-            status: trạng thái mới 'open' hoặc 'done' (để trống nếu giữ nguyên)
+            todo_id: numeric ID of the task to update
+            title: new title (leave empty to keep current)
+            due: new due date in YYYY-MM-DD format (leave empty to keep current)
+            status: new status 'open' or 'done' (leave empty to keep current)
         """
         return world.update_todo(todo_id, title, due, status)
 
     def delete_todo(todo_id: int) -> str:
-        """Xoá một công việc TODO theo ID.
+        """Delete a TODO task by ID.
 
         Args:
-            todo_id: mã số ID của công việc cần xoá
+            todo_id: numeric ID of the task to delete
         """
         return world.delete_todo(todo_id)
 
     def export_summary(filename: str, content: str) -> str:
-        """Xuất nội dung tóm tắt ra file markdown (.md) trong thư mục ./out/.
+        """Export markdown summary content to a .md file inside ./out/.
 
         Args:
-            filename: tên file đơn giản, ví dụ 'summary.md' (không chứa đường dẫn)
-            content: nội dung markdown cần ghi
+            filename: simple filename, e.g. 'summary.md' (no directory path)
+            content: markdown content to write
         """
         return world.export_summary(filename, content)
 

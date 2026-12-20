@@ -5,6 +5,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .agent import VALID_LANGS, normalize_lang
+
 DEFAULT_CONFIG_FILE = "config.toml"
 
 
@@ -12,6 +14,17 @@ def _onoff(v) -> bool:
     if isinstance(v, bool):
         return v
     return str(v).lower() in {"on", "true", "1", "yes"}
+
+
+def _parse_color(v) -> str:
+    if isinstance(v, bool):
+        return "auto" if v else "off"
+    s = str(v).strip().lower()
+    if s in {"off", "false", "0", "no", "never"}:
+        return "off"
+    if s in {"on", "true", "1", "yes", "always"}:
+        return "on"
+    return "auto"
 
 
 def _parse_tools(v) -> list[str]:
@@ -42,7 +55,9 @@ class AgentConfig:
     memory_short: bool = True
     memory_budget: int = 4000  # token ước lượng
     memory_long: bool = False
+    lang: str = "vi"
     trace: bool = True
+    color: str = "auto"
     config_source: str | None = None
 
     def describe(self, llm) -> str:
@@ -52,7 +67,8 @@ class AgentConfig:
         src = f" [{self.config_source}]" if self.config_source else ""
         ml = f"on({self.db})" if self.memory_long else "OFF"
         return (f"Components{src}: LLM={llm.name}:{llm.model} | Tools=[{t}] | "
-                f"Loop={'on(max_steps=%d)' % self.max_steps if self.loop else 'OFF'} | World={w} | MemShort={ms} | MemLong={ml}")
+                f"Loop={'on(max_steps=%d)' % self.max_steps if self.loop else 'OFF'} | World={w} | "
+                f"MemShort={ms} | MemLong={ml} | Lang={self.lang}")
 
 
 def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
@@ -68,7 +84,9 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     ap.add_argument("--memory-short", default=None, help="on|off: giữ lịch sử giữa các lượt REPL")
     ap.add_argument("--memory-budget", type=int, default=None, help="ngưỡng token ước lượng trước khi trim")
     ap.add_argument("--memory-long", default=None, help="on|off: nạp facts + tool remember/recall")
+    ap.add_argument("--lang", default=None, choices=VALID_LANGS, help="vi|en|auto: ngôn ngữ trả lời")
     ap.add_argument("--trace", default=None, help="on|off: in trace log")
+    ap.add_argument("--color", default=None, choices=("auto", "on", "off"), help="auto|on|off: tô màu REPL & trace")
     a = ap.parse_args(argv)
 
     file_cfg, src = _load_toml(a.config)
@@ -91,13 +109,19 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     memory_short = _onoff(pick(a.memory_short, "memory_short", "MEMORY_SHORT", True))
     memory_budget = int(pick(a.memory_budget, "memory_budget", "MEMORY_BUDGET", 4000))
     memory_long = _onoff(pick(a.memory_long, "memory_long", "MEMORY_LONG", False))
+    lang = normalize_lang(str(pick(a.lang, "lang", "AGENT_LANG", "vi")))
     trace = _onoff(pick(a.trace, "trace", "TRACE", True))
+    color = _parse_color(pick(a.color, "color", "COLOR", "auto"))
 
     os.environ["TRACE"] = "1" if trace else "0"
+    if color == "off":
+        os.environ["COLOR"] = "0"
+    elif color == "on":
+        os.environ["COLOR"] = "1"
 
     cfg = AgentConfig(
         provider=provider, tools=tools, loop=loop, max_steps=max_steps,
         world=world, db=db, memory_short=memory_short, memory_budget=memory_budget,
-        memory_long=memory_long, trace=trace, config_source=src,
+        memory_long=memory_long, lang=lang, trace=trace, color=color, config_source=src,
     )
     return cfg, a.question

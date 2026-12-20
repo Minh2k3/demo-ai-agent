@@ -24,5 +24,11 @@ memory_budget = 4000
 # Long-term memory: true = nạp facts từ bảng memories vào prompt + tool remember/recall; false = quên sạch giữa các phiên
 memory_long = true
 
+# Ngôn ngữ trả lời của Assistant: "vi" (tiếng Việt) | "en" (tiếng Anh) | "auto" (theo ngôn ngữ câu hỏi)
+lang = "auto"
+
 # In trace "ai gọi ai, input/output": true | false
 trace = true
+
+# Tô màu REPL & trace: "auto" (tự bật khi chạy terminal) | "on" | "off"
+color = "auto"
