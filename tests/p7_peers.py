@@ -10,7 +10,7 @@ from agent_demo import agent_trace
 from agent_demo.agent import Agent
 from agent_demo.config import parse_args
 from agent_demo.llm.base import LLMClient, LLMResponse, make_client
-from agent_demo.main import build_agent
+from agent_demo.main import _handle_command, build_agent
 from agent_demo.memory import ConversationMemory
 from agent_demo.peer_room import PeerRoom, normalize_peer_mode
 from agent_demo.tools import ToolCall, build_registry
@@ -210,6 +210,64 @@ def test_config_and_build_agent():
     assert "A:openai_compat:qwen2.5:7b" in desc and "B:gemini:gemini-2.5-flash" in desc, desc
 
 
+def test_agree_preserves_negative_and_bullets():
+    for reply, expected in [
+        ("[AGREE]\n-5", "-5"),
+        ("[AGREE] -5", "-5"),
+        ("[AGREE]\n- Item 1\n- Item 2", "- Item 1\n- Item 2"),
+        ("[AGREE] - 42", "42"),
+    ]:
+        llm_a = ScriptedLLM([LLMResponse(expected)])
+        llm_b = ScriptedLLM([LLMResponse(reply)])
+        room = PeerRoom(Agent(llm_a, name="AgentA"), Agent(llm_b, name="AgentB"))
+        res = room.run("q")
+        assert res.stop_reason == "consensus" and res.answer == expected, (reply, res.answer)
+
+
+def test_lang_auto_prompt_preserves_user_language():
+    llm_a = ScriptedLLM([LLMResponse("42")])
+    llm_b = ScriptedLLM([LLMResponse("[AGREE] 42")])
+    room = PeerRoom(Agent(llm_a, lang="auto", name="AgentA"), Agent(llm_b, lang="auto", name="AgentB"), lang="auto")
+    res = room.run("6 nhân 7 bằng mấy?")
+    assert res.stop_reason == "consensus"
+    prompt_a = llm_a.seen[0][0][-1].content
+    prompt_b = llm_b.seen[0][0][-1].content
+    assert "same language as the user's question" in prompt_a.lower(), prompt_a
+    assert "same language as the user's question" in prompt_b.lower(), prompt_b
+
+
+def test_repl_peers_and_cli_edge_cases():
+    cfg_clamp, _ = parse_args([
+        "--peers=on", "--max-rounds=1", "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama",
+    ])
+    assert cfg_clamp.max_rounds == 2
+
+    cfg, _ = parse_args(["--peers=off", "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama"])
+    runner, world = build_agent(cfg)
+    assert isinstance(runner, Agent)
+
+    handled, runner2 = _handle_command("/peers invalid", cfg, runner, world)
+    assert handled and runner2 is runner
+
+    handled, runner_v = _handle_command("/peers verify", cfg, runner, world)
+    assert handled and isinstance(runner_v, PeerRoom) and runner_v.mode == "verify"
+
+    handled, runner_c = _handle_command("/peers collab", cfg, runner_v, world)
+    assert handled and isinstance(runner_c, PeerRoom) and runner_c.mode == "collab"
+
+    handled, runner_off = _handle_command("/peers off", cfg, runner_c, world)
+    assert handled and isinstance(runner_off, Agent)
+
+    # single_shot early stop inside PeerRoom
+    reg = build_registry(["calc"])
+    llm_a = ScriptedLLM([LLMResponse("", [ToolCall("1", "calculator", {"expression": "2+2"})])])
+    llm_b = ScriptedLLM([LLMResponse("[AGREE] 4")])
+    room = PeerRoom(Agent(llm_a, tools=reg, loop=False, name="AgentA"),
+                    Agent(llm_b, tools=reg, loop=False, name="AgentB"))
+    res = room.run("2+2?")
+    assert res.stop_reason == "single_shot" and len(res.turns) == 1, res
+
+
 def offline():
     test_agent_identity()
     test_verify_consensus_round2()
@@ -221,6 +279,9 @@ def offline():
     test_room_memory()
     test_invalid_peer_mode()
     test_config_and_build_agent()
+    test_agree_preserves_negative_and_bullets()
+    test_lang_auto_prompt_preserves_user_language()
+    test_repl_peers_and_cli_edge_cases()
     print("\nP7 offline OK")
 
 

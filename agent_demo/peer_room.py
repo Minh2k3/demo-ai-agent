@@ -10,7 +10,10 @@ from .memory import ConversationMemory
 
 VALID_PEER_MODES = ("verify", "collab")
 
-_AGREE_RE = re.compile(r"^\s*(?:[*_`]+\s*)?\[AGREE\](?:\s*[*_`]+)?\s*[:\-–—]?\s*", re.IGNORECASE)
+_AGREE_RE = re.compile(
+    r"^\s*(?:[*_`]+\s*)?\[AGREE\](?:\s*[*_`]+)?(?:[ \t]*:[ \t]*|[ \t]+[\-–—][ \t]+)?\s*",
+    re.IGNORECASE,
+)
 
 
 def normalize_peer_mode(mode: str | None) -> str:
@@ -83,25 +86,26 @@ def _turn_instruction(mode: str, round_idx: int, speaker_name: str, other_name: 
                 f"theo sau là câu trả lời cuối cùng cho người dùng.")
 
     # en / auto
+    auto_note = " Reply in the exact same language as the user's question above." if lang == "auto" else ""
     if mode == "verify":
         if round_idx == 1:
             return (f"You are {speaker_name}. Answer the user's question directly (use tools to verify facts or "
-                    f"calculations when needed). {other_name} will verify your answer next.")
+                    f"calculations when needed). {other_name} will verify your answer next.{auto_note}")
         if round_idx % 2 == 0:
             return (f"You are {speaker_name} (peer verifier alongside {other_name}). Independently verify "
                     f"{other_name}'s latest answer (call tools to double-check when applicable). "
                     f"If anything is wrong or missing, point it out clearly. "
-                    f"If it is accurate and complete, START your reply with [AGREE] followed by the clean final answer.")
+                    f"If it is accurate and complete, START your reply with [AGREE] followed by the clean final answer.{auto_note}")
         return (f"You are {speaker_name}. Review {other_name}'s feedback, re-check with tools if needed, and refine "
                 f"your answer. If you agree with {other_name}'s latest answer, START your reply with [AGREE] "
-                f"followed by the clean final answer.")
+                f"followed by the clean final answer.{auto_note}")
     if round_idx == 1:
         return (f"You are {speaker_name}, collaborating as an equal peer with {other_name}. "
-                f"Analyze the user's question (use tools if needed) and propose an answer for {other_name} to build on.")
+                f"Analyze the user's question (use tools if needed) and propose an answer for {other_name} to build on.{auto_note}")
     return (f"You are {speaker_name}, collaborating as an equal peer with {other_name}. "
             f"Refine, verify, or improve the latest proposal (use tools if needed). "
             f"If you are satisfied with the joint answer, START your reply with [AGREE] "
-            f"followed by the clean final answer.")
+            f"followed by the clean final answer.{auto_note}")
 
 
 class PeerRoom:
