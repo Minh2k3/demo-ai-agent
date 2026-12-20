@@ -78,12 +78,13 @@ class Agent:
 
     def __init__(self, llm: LLMClient, tools: ToolRegistry | None = None, loop: bool = True,
                  max_steps: int = 8, system: str | None = None, memory: ConversationMemory | None = None,
-                 long_memory: LongMemory | None = None, lang: str = "vi"):
+                 long_memory: LongMemory | None = None, lang: str = "vi", name: str = "Agent"):
         self.llm, self.tools, self.loop, self.max_steps = llm, tools, loop, max_steps
         self.memory = memory  # None = short-term memory TẮT
         self.long_memory = long_memory  # None = long-term memory TẮT
         self._custom_system = system
         self.lang = normalize_lang(lang)
+        self.name = name
         self.system = system if system is not None else default_system(self.lang)
 
     def set_lang(self, lang: str) -> str:
@@ -92,33 +93,36 @@ class Agent:
             self.system = default_system(self.lang)
         return self.lang
 
-    def run(self, user_input: str) -> AgentResult:
-        agent_trace.reset_step()
+    def run(self, user_input: str, reset_trace: bool = True) -> AgentResult:
+        if reset_trace:
+            agent_trace.reset_step()
         base_system = self.system
         if self.long_memory:  # nạp facts đã lưu vào system prompt
             facts = self.long_memory.as_prompt(lang=self.lang)
-            agent_trace.log("Agent", self.long_memory.label, "load facts", facts.strip() or "(chưa có ký ức)")
+            agent_trace.log(self.name, self.long_memory.label, "load facts", facts.strip() or "(chưa có ký ức)")
             hint = (_MEMORY_HINTS[self.lang]
                     if self.tools and "remember" in self.tools.names() else "")
             self.system = base_system + hint + facts
         else:
-            agent_trace.log("Agent", "[skipped]", "MemoryLong disabled", "không nạp facts, không có remember/recall")
+            agent_trace.log(self.name, "[skipped]", "MemoryLong disabled", "không nạp facts, không có remember/recall")
         try:
-            return self._run_turn(user_input)
+            return self._run_turn(user_input, log_cli=reset_trace)
         finally:
             self.system = base_system
 
-    def _run_turn(self, user_input: str) -> AgentResult:
+    def _run_turn(self, user_input: str, log_cli: bool = True) -> AgentResult:
         if self.memory:
             history = self.memory.load()
         else:
             history = []
-            agent_trace.log("Agent", "[skipped]", "MemoryShort disabled", "mỗi lượt là hội thoại mới, không có lịch sử")
+            if log_cli:
+                agent_trace.log(self.name, "[skipped]", "MemoryShort disabled", "mỗi lượt là hội thoại mới, không có lịch sử")
         res = self._run(user_input, history)
         if self.memory:
             self.memory.save(res.messages[len(history):])
-        agent_trace.log("CLI", "Agent.run", user_input, {"answer": res.answer, "steps": res.steps,
-                                                          "stop": res.stop_reason})
+        if log_cli:
+            agent_trace.log("CLI", f"{self.name}.run", user_input, {"answer": res.answer, "steps": res.steps,
+                                                                    "stop": res.stop_reason})
         return res
 
     def _run(self, user_input: str, history: list[Message]) -> AgentResult:
@@ -128,14 +132,14 @@ class Agent:
 
         for step in range(1, self.max_steps + 1):
             resp = self.llm.chat(_with_lang_reminder(messages, self.lang),
-                                 system=self.system, tools=specs, caller="Agent")
+                                 system=self.system, tools=specs, caller=self.name)
 
             if not resp.tool_calls:  # LLM không đòi tool nữa => câu trả lời cuối
                 messages.append(Message("assistant", resp.text))
                 return AgentResult(resp.text, step, "final", messages)
 
             if not self.loop:  # Loop TẮT: chỉ in ý định, không chạy
-                agent_trace.log("Agent", "[skipped]", "loop disabled",
+                agent_trace.log(self.name, "[skipped]", "loop disabled",
                                 [(c.name, c.arguments) for c in resp.tool_calls])
                 txt = (resp.text or "LLM đề xuất: " + "; ".join(f"{c.name}({c.arguments})" for c in resp.tool_calls)) \
                     + "  [chưa thực thi: --loop=off]"
@@ -151,7 +155,7 @@ class Agent:
             # 2) CODE của ta chạy tool, ghi kết quả (lỗi cũng thành text để LLM tự sửa)
             results, looping = [], False
             for c in resp.tool_calls:
-                out = self.tools.dispatch(c, caller="Agent")
+                out = self.tools.dispatch(c, caller=self.name)
                 key = (c.name, repr(sorted(c.arguments.items())))
                 prev = seen.get(key)
                 n = prev[1] + 1 if prev and prev[0] == out else 1
