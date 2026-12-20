@@ -6,12 +6,14 @@ from .agent import VALID_LANGS, Agent
 from .config import parse_args
 from .llm.base import make_client
 from .memory import ConversationMemory, LongMemory
+from .peer_room import VALID_PEER_MODES, PeerRoom, PeerTurn, RoomResult
 from .tools import build_registry
 from .world.db import TodoWorld
 
 _REPL_HELP = """Các lệnh REPL (chạy trực tiếp, không gọi LLM):
   /help                      xem danh sách lệnh này
   /lang [vi|en|auto]         xem hoặc đổi ngôn ngữ trả lời (tiếng Việt / tiếng Anh / tự động)
+  /peers [off|verify|collab] xem hoặc bật/tắt chế độ 2 agent ngang hàng (PeerRoom)
   /reset                     xoá short-term memory (lịch sử hội thoại)
   /todos [all|open|done|overdue]  xem danh sách todos
   /memories                  xem danh sách long-term memories
@@ -33,21 +35,41 @@ def _color_legend() -> str:
     return colors.paint("Colors: ", colors.DIM) + colors.paint(" | ", colors.DIM).join(items)
 
 
-def build_agent(cfg) -> tuple[Agent, TodoWorld | None]:
-    llm = make_client(cfg.provider)
-    world = None
-    if "todo" in cfg.tools:
+def _print_peer_turn(turn: PeerTurn) -> None:
+    speaker_color = colors.CYAN if turn.speaker == "AgentA" else colors.MAGENTA
+    badge = colors.paint(" [AGREE]", colors.BOLD, colors.GREEN) if turn.agreed else ""
+    header = colors.paint(f"{turn.speaker} (lượt {turn.round}):", colors.BOLD, speaker_color)
+    print(f"\n{header}{badge} {turn.text}")
+
+
+def build_agent(cfg, llm=None, peer_llm=None, world=None, memory=None, long_memory=None) -> tuple[Agent | PeerRoom, TodoWorld | None]:
+    llm = llm or make_client(cfg.provider)
+    if world is None and "todo" in cfg.tools:
         world = TodoWorld(db_path=cfg.db, persistent=cfg.world)
         world.seed_if_empty()
-    memory = ConversationMemory(cfg.memory_budget) if cfg.memory_short else None  # None = short-term memory TẮT
-    long_memory = LongMemory(cfg.db, persistent=cfg.world) if cfg.memory_long else None  # None = TẮT
+    if memory is None and cfg.memory_short:
+        memory = ConversationMemory(cfg.memory_budget)
+    if long_memory is None and cfg.memory_long:
+        long_memory = LongMemory(cfg.db, persistent=cfg.world)
     tools = cfg.tools
     if long_memory is None and "memory" in tools:
         print(colors.paint("(--memory-long=off: bỏ tool group 'memory', không đăng ký remember/recall)", colors.YELLOW))
         tools = [t for t in tools if t != "memory"]
-    agent = Agent(llm, tools=build_registry(tools, world=world, long_memory=long_memory), loop=cfg.loop,
-                  max_steps=cfg.max_steps, memory=memory, long_memory=long_memory, lang=cfg.lang)
-    return agent, world
+    registry = build_registry(tools, world=world, long_memory=long_memory)
+
+    if not cfg.peers:
+        agent = Agent(llm, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
+                      memory=memory, long_memory=long_memory, lang=cfg.lang)
+        return agent, world
+
+    llm_b = peer_llm or (make_client(cfg.peer_provider) if cfg.peer_provider else llm)
+    agent_a = Agent(llm, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
+                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentA")
+    agent_b = Agent(llm_b, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
+                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentB")
+    room = PeerRoom(agent_a, agent_b, mode=cfg.peer_mode, max_rounds=cfg.max_rounds,
+                    memory=memory, lang=cfg.lang, on_turn=_print_peer_turn)
+    return room, world
 
 
 def _run_sql(sql: str, cfg, world: TodoWorld | None, long_memory: LongMemory | None) -> None:
@@ -83,10 +105,10 @@ def _run_sql(sql: str, cfg, world: TodoWorld | None, long_memory: LongMemory | N
             conn.close()
 
 
-def _handle_command(cmd: str, cfg, agent: Agent, world: TodoWorld | None) -> bool:
-    """Xử lý lệnh bắt đầu bằng '/'. Trả True nếu đã xử lý."""
+def _handle_command(cmd: str, cfg, agent: Agent | PeerRoom, world: TodoWorld | None) -> tuple[bool, Agent | PeerRoom]:
+    """Xử lý lệnh bắt đầu bằng '/'. Trả (handled, agent_hiện_tại)."""
     if not cmd.startswith("/"):
-        return False
+        return False, agent
     parts = cmd.split(maxsplit=1)
     name, arg = parts[0].lower(), (parts[1].strip() if len(parts) > 1 else "")
 
@@ -102,6 +124,33 @@ def _handle_command(cmd: str, cfg, agent: Agent, world: TodoWorld | None) -> boo
                 print(colors.paint(f"(đã đổi ngôn ngữ trả lời sang: {new_lang})", colors.GREEN))
             except ValueError as e:
                 print(colors.paint(str(e), colors.RED))
+    elif name == "/peers":
+        if not arg:
+            if isinstance(agent, PeerRoom):
+                a_id = f"{agent.agent_a.llm.name}:{agent.agent_a.llm.model}"
+                b_id = f"{agent.agent_b.llm.name}:{agent.agent_b.llm.model}"
+                print(colors.paint(
+                    f"Peers: ON (mode={agent.mode}, max_rounds={agent.max_rounds}, A={a_id}, B={b_id})",
+                    colors.DIM,
+                ))
+            else:
+                print(colors.paint(f"Peers: OFF (chọn: /peers off | {' | '.join(VALID_PEER_MODES)})", colors.DIM))
+        elif arg.lower() == "off":
+            cfg.peers = False
+            agent, _ = build_agent(cfg, llm=agent.llm, world=world, memory=agent.memory,
+                                   long_memory=agent.long_memory)
+            print(colors.paint("(đã tắt Peers — chuyển về chế độ 1 Agent)", colors.GREEN))
+        elif arg.lower() in VALID_PEER_MODES:
+            cfg.peers = True
+            cfg.peer_mode = arg.lower()
+            if isinstance(agent, PeerRoom):
+                agent.set_mode(cfg.peer_mode)
+            else:
+                agent, _ = build_agent(cfg, llm=agent.llm, world=world, memory=agent.memory,
+                                       long_memory=agent.long_memory)
+            print(colors.paint(f"(đã bật Peers: mode={cfg.peer_mode}, max_rounds={cfg.max_rounds})", colors.GREEN))
+        else:
+            print(colors.paint(f"Cú pháp: /peers off | {' | '.join(VALID_PEER_MODES)}", colors.RED))
     elif name == "/reset":
         if agent.memory:
             agent.memory.clear()
@@ -137,20 +186,28 @@ def _handle_command(cmd: str, cfg, agent: Agent, world: TodoWorld | None) -> boo
         _run_sql(arg, cfg, world, agent.long_memory)
     else:
         print(colors.paint(f"Không có lệnh '{name}'. Gõ /help để xem danh sách lệnh.", colors.RED))
-    return True
+    return True, agent
 
 
 def main() -> None:
     cfg, question = parse_args()
     agent, world = build_agent(cfg)
-    print(colors.paint(cfg.describe(agent.llm), colors.DIM))
+    peer_llm = agent.agent_b.llm if isinstance(agent, PeerRoom) else None
+    print(colors.paint(cfg.describe(agent.llm, peer_llm=peer_llm), colors.DIM))
     if colors.enabled():
         print(_color_legend())
 
     def ask(q: str) -> None:
         res = agent.run(q)
-        label_color = colors.GREEN if res.stop_reason == "final" else colors.YELLOW
-        label = colors.paint(f"Assistant ({res.steps} bước, {res.stop_reason}):", colors.BOLD, label_color)
+        if isinstance(res, RoomResult):
+            label_color = colors.GREEN if res.stop_reason == "consensus" else colors.YELLOW
+            label = colors.paint(
+                f"Consensus ({len(res.turns)} lượt, {res.steps} bước, {res.stop_reason}):",
+                colors.BOLD, label_color,
+            )
+        else:
+            label_color = colors.GREEN if res.stop_reason == "final" else colors.YELLOW
+            label = colors.paint(f"Assistant ({res.steps} bước, {res.stop_reason}):", colors.BOLD, label_color)
         print(f"\n{label} {res.answer}")
 
     if question:
@@ -164,7 +221,8 @@ def main() -> None:
             break
         if not q or q.lower() in {"exit", "quit"}:
             break
-        if _handle_command(q, cfg, agent, world):
+        handled, agent = _handle_command(q, cfg, agent, world)
+        if handled:
             continue
         ask(q)
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .agent import VALID_LANGS, normalize_lang
+from .peer_room import VALID_PEER_MODES, normalize_peer_mode
 
 DEFAULT_CONFIG_FILE = "config.toml"
 
@@ -56,26 +57,39 @@ class AgentConfig:
     memory_budget: int = 4000  # token ước lượng
     memory_long: bool = False
     lang: str = "vi"
+    peers: bool = False
+    peer_mode: str = "verify"
+    max_rounds: int = 4
+    peer_provider: str | None = None
     trace: bool = True
     color: str = "auto"
     config_source: str | None = None
 
-    def describe(self, llm) -> str:
+    def describe(self, llm, peer_llm=None) -> str:
         t = ",".join(self.tools) if self.tools else "OFF"
         w = f"sqlite({self.db})" if self.world else "OFF(in-memory)"
         ms = f"on(budget={self.memory_budget}tok)" if self.memory_short else "OFF"
         src = f" [{self.config_source}]" if self.config_source else ""
         ml = f"on({self.db})" if self.memory_long else "OFF"
-        return (f"Components{src}: LLM={llm.name}:{llm.model} | Tools=[{t}] | "
+        if self.peers and peer_llm is not None and peer_llm is not llm:
+            llm_desc = f"A:{llm.name}:{llm.model}, B:{peer_llm.name}:{peer_llm.model}"
+        else:
+            llm_desc = f"{llm.name}:{llm.model}"
+        pr = f"on(mode={self.peer_mode},max_rounds={self.max_rounds})" if self.peers else "OFF"
+        return (f"Components{src}: LLM={llm_desc} | Tools=[{t}] | "
                 f"Loop={'on(max_steps=%d)' % self.max_steps if self.loop else 'OFF'} | World={w} | "
-                f"MemShort={ms} | MemLong={ml} | Lang={self.lang}")
+                f"MemShort={ms} | MemLong={ml} | Lang={self.lang} | Peers={pr}")
 
 
 def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     ap = argparse.ArgumentParser(prog="agent_demo.main")
     ap.add_argument("question", nargs="*", help="câu hỏi (bỏ trống = REPL)")
     ap.add_argument("--config", default=None, help=f"file config TOML (mặc định tự đọc {DEFAULT_CONFIG_FILE} nếu có)")
-    ap.add_argument("--provider", default=None, help="anthropic|gemini|ollama")
+    ap.add_argument("--provider", default=None, help="anthropic|gemini|ollama (hỗ trợ provider:model)")
+    ap.add_argument("--peer-provider", default=None, help="provider[:model] riêng cho AgentB (bỏ trống = dùng chung)")
+    ap.add_argument("--peers", default=None, help="on|off: bật chế độ 2 agent ngang hàng (PeerRoom)")
+    ap.add_argument("--peer-mode", default=None, choices=VALID_PEER_MODES, help="verify|collab: kiểu thảo luận 2 agent")
+    ap.add_argument("--max-rounds", type=int, default=None, help="số lượt trao đổi tối đa giữa 2 agent (>= 2)")
     ap.add_argument("--tools", default=None, help="none | calc,time,todo,...")
     ap.add_argument("--loop", default=None, help="on|off")
     ap.add_argument("--max-steps", type=int, default=None)
@@ -110,6 +124,10 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     memory_budget = int(pick(a.memory_budget, "memory_budget", "MEMORY_BUDGET", 4000))
     memory_long = _onoff(pick(a.memory_long, "memory_long", "MEMORY_LONG", False))
     lang = normalize_lang(str(pick(a.lang, "lang", "AGENT_LANG", "vi")))
+    peers = _onoff(pick(a.peers, "peers", "PEERS", False))
+    peer_mode = normalize_peer_mode(str(pick(a.peer_mode, "peer_mode", "PEER_MODE", "verify")))
+    max_rounds = max(2, int(pick(a.max_rounds, "max_rounds", "MAX_ROUNDS", 4)))
+    peer_provider = pick(a.peer_provider, "peer_provider", "PEER_PROVIDER", None)
     trace = _onoff(pick(a.trace, "trace", "TRACE", True))
     color = _parse_color(pick(a.color, "color", "COLOR", "auto"))
 
@@ -122,6 +140,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     cfg = AgentConfig(
         provider=provider, tools=tools, loop=loop, max_steps=max_steps,
         world=world, db=db, memory_short=memory_short, memory_budget=memory_budget,
-        memory_long=memory_long, lang=lang, trace=trace, color=color, config_source=src,
+        memory_long=memory_long, lang=lang, peers=peers, peer_mode=peer_mode,
+        max_rounds=max_rounds, peer_provider=peer_provider, trace=trace, color=color, config_source=src,
     )
     return cfg, a.question

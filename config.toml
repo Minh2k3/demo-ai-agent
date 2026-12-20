@@ -27,6 +27,15 @@ memory_long = true
 # Ngôn ngữ trả lời của Assistant: "vi" (tiếng Việt) | "en" (tiếng Anh) | "auto" (theo ngôn ngữ câu hỏi)
 lang = "auto"
 
+# Multi-agent ngang hàng (PeerRoom): false = 1 agent như bình thường; true = bật thêm AgentB cùng trao đổi
+peers = false
+# Kiểu trao đổi giữa 2 agent: "verify" (A trả lời, B kiểm chứng) | "collab" (cả 2 cùng thảo luận chốt đáp án)
+peer_mode = "verify"
+# Số lượt trao đổi tối đa giữa 2 agent trong 1 câu hỏi (>= 2)
+max_rounds = 4
+# Provider riêng cho AgentB: "gemini" | "anthropic" | "ollama" | "provider:model" (để trống = dùng chung với provider)
+peer_provider = ""
+
 # In trace "ai gọi ai, input/output": true | false
 trace = true
 

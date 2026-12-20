@@ -3,9 +3,14 @@
   uv run python -m tests.p7_peers            # THẬT với LLM_PROVIDER (+ PEER_PROVIDER nếu có)
   uv run python -m tests.p7_peers --offline  # LLM giả có kịch bản
 """
+import os
+import sys
+
 from agent_demo import agent_trace
 from agent_demo.agent import Agent
-from agent_demo.llm.base import LLMClient, LLMResponse
+from agent_demo.config import parse_args
+from agent_demo.llm.base import LLMClient, LLMResponse, make_client
+from agent_demo.main import build_agent
 from agent_demo.memory import ConversationMemory
 from agent_demo.peer_room import PeerRoom, normalize_peer_mode
 from agent_demo.tools import ToolCall, build_registry
@@ -44,13 +49,21 @@ def test_agent_identity():
     llm = ScriptedLLM([LLMResponse("hello"), LLMResponse("world")], callers=callers)
     a = Agent(llm, name="AgentA")
     assert a.name == "AgentA"
-    agent_trace.reset_step()
-    r1 = a.run("q1", reset_trace=False)
-    step_after_first = agent_trace._step
-    r2 = a.run("q2", reset_trace=False)
-    assert r1.answer == "hello" and r2.answer == "world"
-    assert callers == ["AgentA", "AgentA"]
-    assert agent_trace._step > step_after_first
+    prev_trace = os.environ.get("TRACE")
+    os.environ["TRACE"] = "1"
+    try:
+        agent_trace.reset_step()
+        r1 = a.run("q1", reset_trace=False)
+        step_after_first = agent_trace._step
+        r2 = a.run("q2", reset_trace=False)
+        assert r1.answer == "hello" and r2.answer == "world"
+        assert callers == ["AgentA", "AgentA"]
+        assert agent_trace._step > step_after_first
+    finally:
+        if prev_trace is None:
+            os.environ.pop("TRACE", None)
+        else:
+            os.environ["TRACE"] = prev_trace
 
 
 def test_verify_consensus_round2():
@@ -158,6 +171,45 @@ def test_invalid_peer_mode():
         pass
 
 
+def test_config_and_build_agent():
+    c_ollama = make_client("ollama:qwen2.5:14b")
+    assert c_ollama.name == "openai_compat" and c_ollama.model == "qwen2.5:14b", (c_ollama.name, c_ollama.model)
+    c_gemini = make_client("gemini:gemini-2.5-pro")
+    assert c_gemini.name == "gemini" and c_gemini.model == "gemini-2.5-pro", (c_gemini.name, c_gemini.model)
+
+    cfg_off, _ = parse_args(["--peers=off", "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama"])
+    assert cfg_off.peers is False
+    assert "Peers=OFF" in cfg_off.describe(c_ollama)
+    runner_off, _ = build_agent(cfg_off)
+    assert isinstance(runner_off, Agent), type(runner_off)
+
+    cfg_same, _ = parse_args([
+        "--peers=on", "--peer-mode=verify", "--max-rounds=4",
+        "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama",
+    ])
+    runner_same, _ = build_agent(cfg_same)
+    assert isinstance(runner_same, PeerRoom), type(runner_same)
+    assert runner_same.agent_a.tools is runner_same.agent_b.tools
+    assert runner_same.agent_a.llm is runner_same.agent_b.llm
+    assert runner_same.agent_a.memory is None and runner_same.agent_b.memory is None
+
+    cfg_diff, _ = parse_args([
+        "--peers=on", "--peer-mode=collab", "--max-rounds=6",
+        "--tools=calc", "--world=off", "--memory-long=off",
+        "--provider=ollama:qwen2.5:7b", "--peer-provider=gemini:gemini-2.5-flash",
+    ])
+    assert cfg_diff.peers is True and cfg_diff.peer_mode == "collab" and cfg_diff.max_rounds == 6
+    assert cfg_diff.peer_provider == "gemini:gemini-2.5-flash"
+    runner_diff, _ = build_agent(cfg_diff)
+    assert isinstance(runner_diff, PeerRoom)
+    assert runner_diff.agent_a.llm.name == "openai_compat" and runner_diff.agent_a.llm.model == "qwen2.5:7b"
+    assert runner_diff.agent_b.llm.name == "gemini" and runner_diff.agent_b.llm.model == "gemini-2.5-flash"
+    assert runner_diff.agent_a.llm is not runner_diff.agent_b.llm
+    desc = cfg_diff.describe(runner_diff.agent_a.llm, peer_llm=runner_diff.agent_b.llm)
+    assert "Peers=on(mode=collab,max_rounds=6)" in desc, desc
+    assert "A:openai_compat:qwen2.5:7b" in desc and "B:gemini:gemini-2.5-flash" in desc, desc
+
+
 def offline():
     test_agent_identity()
     test_verify_consensus_round2()
@@ -168,8 +220,29 @@ def offline():
     test_collab_mode_and_shared_tools()
     test_room_memory()
     test_invalid_peer_mode()
+    test_config_and_build_agent()
     print("\nP7 offline OK")
 
 
+def real():
+    import os
+
+    llm_a = make_client()
+    peer_prov = os.getenv("PEER_PROVIDER")
+    llm_b = make_client(peer_prov) if peer_prov else llm_a
+    reg = build_registry(["calc", "time"])
+    room = PeerRoom(
+        Agent(llm_a, tools=reg, name="AgentA"),
+        Agent(llm_b, tools=reg, name="AgentB"),
+        mode="verify",
+        max_rounds=4,
+        on_turn=lambda t: print(f"\n[{t.speaker} - lượt {t.round}{' - AGREE' if t.agreed else ''}]: {t.text}"),
+    )
+    res = room.run("Tính (17 * 23) + 5 bằng tool calculator rồi kiểm chứng lại kết quả.")
+    print(f"\n-> Consensus ({len(res.turns)} lượt, {res.steps} bước, {res.stop_reason}): {res.answer}")
+    assert len(res.turns) >= 2 and "396" in res.answer, res
+    print("\nP7 OK")
+
+
 if __name__ == "__main__":
-    offline()
+    offline() if "--offline" in sys.argv else real()

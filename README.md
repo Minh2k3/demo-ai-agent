@@ -153,6 +153,8 @@ demo-ai-agent/
   - Hỗ trợ 2 chế độ chạy: truyền câu hỏi trực tiếp qua đối số dòng lệnh (one-shot) hoặc bỏ trống để vào REPL tương tác.
   - Lệnh đặc biệt trong REPL (chạy trực tiếp, không gọi LLM):
     - `/help`: Xem danh sách các lệnh REPL.
+    - `/lang [vi|en|auto]`: Xem hoặc đổi ngôn ngữ trả lời.
+    - `/peers [off|verify|collab]`: Xem hoặc bật/tắt chế độ 2 agent ngang hàng (`PeerRoom`).
     - `/reset`: Xóa toàn bộ lịch sử hội thoại trong `ConversationMemory` (short-term memory).
     - `/todos [all|open|done|overdue]`: Xem nhanh danh sách công việc trong `TodoWorld` theo bộ lọc (mặc định `all`).
     - `/memories`: Xem danh sách ký ức dài hạn (`LongMemory`) đã lưu.
@@ -173,6 +175,10 @@ demo-ai-agent/
 | `--db` | `db` | `DB_PATH` | `todo.db` | Đường dẫn file cơ sở dữ liệu SQLite |
 | `--memory-short` | `memory_short` | `MEMORY_SHORT` | `true` | `on`: giữ lịch sử giữa các lượt REPL; `off`: mỗi lượt độc lập |
 | `--memory-budget` | `memory_budget` | `MEMORY_BUDGET` | `4000` | Ngưỡng token ước lượng tối đa trước khi cắt lịch sử cũ |
+| `--peers` | `peers` | `PEERS` | `false` | `on`: bật chế độ 2 agent ngang hàng (`PeerRoom`); `off`: giữ 1 agent |
+| `--peer-mode` | `peer_mode` | `PEER_MODE` | `verify` | `verify` (A trả lời, B kiểm chứng) hoặc `collab` (cả 2 cùng thảo luận) |
+| `--max-rounds` | `max_rounds` | `MAX_ROUNDS` | `4` | Số lượt trao đổi tối đa giữa 2 agent trong 1 câu hỏi (`>= 2`) |
+| `--peer-provider` | `peer_provider` | `PEER_PROVIDER` | *(rỗng)* | Provider (hoặc `provider:model`) riêng cho `AgentB`; để trống = dùng chung với `provider` |
 | `--trace` | `trace` | `TRACE` | `true` | `on`: in log trace chi tiết từng bước gọi; `off`: ẩn trace |
 
 ---
@@ -324,6 +330,10 @@ uv run python -m agent_demo.main --memory-short=on --memory-budget=120
 
 # 7. Chạy gọn không in log trace
 uv run python -m agent_demo.main --trace=off "Liệt kê tất cả công việc"
+
+# 8. Bật 2 agent ngang hàng (AgentA trả lời, AgentB kiểm chứng) với 2 provider khác nhau
+uv run python -m agent_demo.main --peers=on --peer-mode=verify --provider=ollama --peer-provider=gemini
+uv run python -m agent_demo.main --peers=on --peer-mode=collab --provider=gemini:gemini-2.5-flash --peer-provider=anthropic
 ```
 
 ### Tóm tắt hành vi khi tắt từng thành phần
@@ -353,6 +363,7 @@ Chạy từ thư mục `demo-ai-agent/`:
 | **P4** | SQLite CRUD, lỗi ID không tồn tại, chặn path traversal, `FakeWorld` | `uv run python -m tests.p4_world --offline` | `uv run python -m tests.p4_world` |
 | **P5** | Short-term memory ON vs OFF, trim theo trọn lượt | `uv run python -m tests.p5_memory --offline` | `uv run python -m tests.p5_memory` |
 | **P6** | Long-term memory: `remember`/`recall`, ghi đè theo key, bật/tắt | `uv run python -m tests.p6_longmem --offline` | `uv run python -m tests.p6_longmem` |
+| **P7** | Peer-to-peer multi-agent (`PeerRoom`), `verify`/`collab`, đồng thuận, chọn provider riêng | `uv run python -m tests.p7_peers --offline` | `uv run python -m tests.p7_peers` |
 
 > **Kiểm thử chạy tay (Manual Test Cases):** Xem bảng 10 kịch bản bật/tắt thành phần kèm lệnh CLI, prompt mẫu và kết quả kỳ vọng tại [docs/MANUAL_TESTCASES.md](docs/MANUAL_TESTCASES.md).
 

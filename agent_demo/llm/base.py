@@ -56,19 +56,28 @@ class LLMClient(ABC):
 
 
 def make_client(provider: str | None = None) -> LLMClient:
-    """Chọn provider qua env LLM_PROVIDER = anthropic | gemini | ollama."""
+    """Chọn provider qua env LLM_PROVIDER = anthropic | gemini | ollama (hỗ trợ cả cú pháp 'provider:model')."""
     from dotenv import load_dotenv
 
     load_dotenv()
-    provider = (provider or os.getenv("LLM_PROVIDER", "ollama")).lower()
-    if provider == "anthropic":
+    raw = (provider or os.getenv("LLM_PROVIDER", "ollama")).strip()
+    if ":" in raw:
+        prov, model_override = raw.split(":", 1)
+        prov = prov.strip().lower()
+        model_override = model_override.strip() or None
+    else:
+        prov, model_override = raw.lower(), None
+
+    if prov == "anthropic":
         from .anthropic import AnthropicClient
-        return AnthropicClient(os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5"), os.getenv("ANTHROPIC_API_KEY"))
-    if provider == "gemini":
+        return AnthropicClient(model_override or os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5"),
+                               os.getenv("ANTHROPIC_API_KEY"))
+    if prov == "gemini":
         from .gemini import GeminiClient
-        return GeminiClient(os.getenv("GEMINI_MODEL", "gemini-2.5-flash"), os.getenv("GEMINI_API_KEY"))
-    if provider == "ollama":
+        return GeminiClient(model_override or os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+                            os.getenv("GEMINI_API_KEY"))
+    if prov == "ollama":
         from .openai_compat import OpenAICompatClient
-        return OpenAICompatClient(os.getenv("OLLAMA_MODEL", "qwen2.5:7b"), None,
+        return OpenAICompatClient(model_override or os.getenv("OLLAMA_MODEL", "qwen2.5:7b"), None,
                                   base_url=os.getenv("OLLAMA_URL", "http://localhost:11434/v1"))
-    raise ValueError(f"Unknown provider: {provider}")
+    raise ValueError(f"Unknown provider: {raw}")

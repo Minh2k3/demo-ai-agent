@@ -59,6 +59,10 @@ def trace_color(callee: str) -> str:
         return BLUE
     if callee.startswith("World."):
         return CYAN
-    if callee == "Agent.run":
+    if callee in {"Agent.run", "PeerRoom.run"}:
         return GREEN
+    if callee in {"AgentA", "PeerRoom"}:
+        return CYAN
+    if callee == "AgentB":
+        return MAGENTA
     return ""
