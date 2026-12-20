@@ -17,7 +17,7 @@ Upgrade `demo-ai-agent` with an optional 2-agent peer-to-peer mode so the user c
 ### Goals
 - Keep single-agent mode **100% unchanged** when multi-agent is off (`peers = false` / `--peers=off`).
 - Allow enabling a 2nd peer agent via a simple toggle in `config.toml` / CLI (`peers`, `peer_mode`, `max_rounds`), with **no per-agent tool or DB configuration**.
-- Both peers share the same `LLMClient`, `ToolRegistry`, `TodoWorld` (`todo.db`), and `LongMemory`.
+- Both peers share the same `ToolRegistry`, `TodoWorld` (`todo.db`), and `LongMemory`. Each peer can use the same `LLMClient` or a different LLM provider/model (`provider` for AgentA, optional `peer_provider` for AgentB).
 - Automatic turn-taking discussion: the user asks once in REPL or one-shot CLI, watches each peer's turn + trace live in the terminal, and receives the final agreed answer.
 - Preserve short-term memory (`ConversationMemory`) across user turns in REPL.
 
@@ -48,17 +48,19 @@ Upgrade `demo-ai-agent` with an optional 2-agent peer-to-peer mode so the user c
 ## 5. Design Details
 
 ### 5.1 Configuration (`config.py`, `config.toml`)
-Three minimal keys (CLI > `config.toml` > env > default):
+Four minimal keys (CLI > `config.toml` > env > default):
 - `peers: bool = False` (`--peers=on|off`, env `PEERS`) — toggles 2-agent mode.
 - `peer_mode: str = "verify"` (`--peer-mode=verify|collab`, env `PEER_MODE`) — discussion style.
 - `max_rounds: int = 4` (`--max-rounds=<int>`, env `MAX_ROUNDS`, clamped to `>= 2`) — max total peer turns per user question.
+- `peer_provider: str | None = None` (`--peer-provider`, env `PEER_PROVIDER`) — optional LLM provider (or `provider:model`, e.g. `gemini`, `ollama:qwen2.5:7b`) for `AgentB`; if empty, `AgentB` reuses `AgentA`'s `LLMClient`.
 
-### 5.2 Minimal Changes to `Agent` (`agent_demo/agent.py`)
-- Add optional `name: str = "Agent"` so trace logs show `AgentA ──▶ Tool.list_todos` and `AgentB ──▶ LLM[...]`.
+### 5.2 Minimal Changes to `LLMClient` & `Agent` (`agent_demo/llm/base.py`, `agent_demo/agent.py`)
+- `make_client(provider=None)`: support optional `"provider:model"` syntax (split on first `:`) in addition to plain `"gemini"` / `"anthropic"` / `"ollama"`, so either agent can pick both provider and model without extra env vars.
+- Add optional `name: str = "Agent"` to `Agent` so trace logs show `AgentA ──▶ Tool.list_todos` and `AgentB ──▶ LLM[...]`.
 - Add optional `reset_trace: bool = True` to `Agent.run()` so `PeerRoom` resets the step counter once per user question instead of resetting between peers.
 
 ### 5.3 `PeerRoom` (`agent_demo/peer_room.py`)
-- Wraps `agent_a` and `agent_b` (both `Agent` instances with `memory=None` and shared `llm`, `tools`, `long_memory`).
+- Wraps `agent_a` and `agent_b` (both `Agent` instances with `memory=None`, sharing `tools` and `long_memory`, and each using its own `LLMClient` when `peer_provider` is set or sharing one when omitted).
 - Exposes the same surface used by `main.py`: `.run(user_input) -> RoomResult` (with `answer`, `steps`, `stop_reason`, `turns`), `.set_lang(lang)`, `.llm`, `.memory`, `.long_memory`.
 - **Turn flow:**
   1. Reset trace once; load prior `(user, final_answer)` turns from room-level `ConversationMemory` (if enabled).
