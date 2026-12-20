@@ -1,0 +1,28 @@
+# Cấu hình Agent Demo
+# Chỉnh sửa các giá trị bên dưới rồi chỉ cần chạy:
+#   uv run python -m agent_demo.main
+# (Vẫn có thể ghi đè tạm thời bằng cờ CLI, ví dụ: --loop=off hoặc --config other.toml)
+
+# LLM provider: "gemini" | "anthropic" | "ollama" | "" (để trống = lấy LLM_PROVIDER trong .env)
+provider = ""
+
+# Các nhóm tool được bật: "calc", "time", "todo", "memory" (cần memory_long = true) (để [] = tắt toàn bộ Tools)
+tools = ["todo", "calc", "time", "memory"]
+
+# Agent loop: true = chạy vòng lặp tới khi có câu trả lời; false = chỉ gọi LLM 1 lần rồi dừng
+loop = true
+max_steps = 8
+
+# Thế giới bên ngoài: true = dùng SQLite thật + ghi file ./out/; false = FakeWorld in-memory
+world = true
+db = "todo.db"
+
+# Short-term memory: true = nhớ lịch sử giữa các lượt REPL; false = mỗi lượt độc lập (quên hết)
+memory_short = true
+memory_budget = 4000
+
+# Long-term memory: true = nạp facts từ bảng memories vào prompt + tool remember/recall; false = quên sạch giữa các phiên
+memory_long = true
+
+# In trace "ai gọi ai, input/output": true | false
+trace = true

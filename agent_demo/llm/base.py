@@ -1,0 +1,74 @@
+"""Phase 1 - LLM: giao diện chuẩn hoá. LLM là hàm STATELESS: messages -> LLMResponse."""
+import os
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+from .. import agent_trace
+
+
+@dataclass
+class Message:
+    """Format chuẩn nội bộ. content là str, hoặc list block:
+      {"type":"text","text":...}
+      {"type":"tool_use","id","name","input","meta"?}      (trong message assistant)
+      {"type":"tool_result","tool_use_id","name","content"} (trong message user)
+    Mỗi adapter dịch format này sang format riêng của provider."""
+    role: str  # "user" | "assistant"  (system truyền riêng)
+    content: str | list
+
+
+def blocks(m: "Message") -> list[dict]:
+    return [{"type": "text", "text": m.content}] if isinstance(m.content, str) else m.content
+
+
+@dataclass
+class LLMResponse:
+    text: str
+    tool_calls: list = field(default_factory=list)  # Phase 2
+    stop_reason: str = ""
+    usage: dict = field(default_factory=dict)
+
+
+class LLMClient(ABC):
+    name = "base"
+
+    def __init__(self, model: str, api_key: str | None = None, timeout: float = 120):
+        self.model, self.api_key, self.timeout = model, api_key, timeout
+
+    @abstractmethod
+    def _call(self, messages: list[Message], system: str | None, tools: list | None) -> LLMResponse:
+        """Mỗi provider tự dịch Message/ToolSpec chuẩn -> payload riêng, rồi dịch response về LLMResponse."""
+
+    def chat(self, messages: list[Message], system: str | None = None, tools: list | None = None,
+             caller: str = "Caller") -> LLMResponse:
+        t0 = time.perf_counter()
+        resp = self._call(messages, system, tools)
+        agent_trace.log(
+            caller, f"LLM[{self.name}:{self.model}]",
+            {"system": system, "messages": [(m.role, m.content) for m in messages],
+             "tools": [t.name for t in tools] if tools else "OFF"},
+            {"text": resp.text, "tool_calls": [(c.name, c.arguments) for c in resp.tool_calls],
+             "stop": resp.stop_reason, "usage": resp.usage},
+            (time.perf_counter() - t0) * 1000,
+        )
+        return resp
+
+
+def make_client(provider: str | None = None) -> LLMClient:
+    """Chọn provider qua env LLM_PROVIDER = anthropic | gemini | ollama."""
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    provider = (provider or os.getenv("LLM_PROVIDER", "ollama")).lower()
+    if provider == "anthropic":
+        from .anthropic import AnthropicClient
+        return AnthropicClient(os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5"), os.getenv("ANTHROPIC_API_KEY"))
+    if provider == "gemini":
+        from .gemini import GeminiClient
+        return GeminiClient(os.getenv("GEMINI_MODEL", "gemini-2.5-flash"), os.getenv("GEMINI_API_KEY"))
+    if provider == "ollama":
+        from .openai_compat import OpenAICompatClient
+        return OpenAICompatClient(os.getenv("OLLAMA_MODEL", "qwen2.5:7b"), None,
+                                  base_url=os.getenv("OLLAMA_URL", "http://localhost:11434/v1"))
+    raise ValueError(f"Unknown provider: {provider}")
