@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .agent import VALID_LANGS, normalize_lang
 from .peer_room import VALID_PEER_MODES, normalize_peer_mode
+from .tools import VALID_TOOL_POLICIES, normalize_tool_policy
 
 DEFAULT_CONFIG_FILE = "config.toml"
 
@@ -53,6 +54,8 @@ class AgentConfig:
     max_steps: int = 8
     world: bool = True
     db: str = "todo.db"
+    workspace: str = "workspace"
+    tool_policy: str = "strict"
     memory_short: bool = True
     memory_budget: int = 4000  # token ước lượng
     memory_long: bool = False
@@ -76,7 +79,8 @@ class AgentConfig:
         else:
             llm_desc = f"{llm.name}:{llm.model}"
         pr = f"on(mode={self.peer_mode},max_rounds={self.max_rounds})" if self.peers else "OFF"
-        return (f"Components{src}: LLM={llm_desc} | Tools=[{t}] | "
+        pol = f" | Policy={self.tool_policy}" if any(x in self.tools for x in ("files", "bash")) else ""
+        return (f"Components{src}: LLM={llm_desc} | Tools=[{t}]{pol} | "
                 f"Loop={'on(max_steps=%d)' % self.max_steps if self.loop else 'OFF'} | World={w} | "
                 f"MemShort={ms} | MemLong={ml} | Lang={self.lang} | Peers={pr}")
 
@@ -90,7 +94,10 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     ap.add_argument("--peers", default=None, help="on|off: bật chế độ 2 agent ngang hàng (PeerRoom)")
     ap.add_argument("--peer-mode", default=None, choices=VALID_PEER_MODES, help="verify|collab: kiểu thảo luận 2 agent")
     ap.add_argument("--max-rounds", type=int, default=None, help="số lượt trao đổi tối đa giữa 2 agent (>= 2)")
-    ap.add_argument("--tools", default=None, help="none | calc,time,todo,...")
+    ap.add_argument("--tools", default=None, help="none | calc,time,todo,memory,files,bash")
+    ap.add_argument("--tool-policy", default=None, choices=VALID_TOOL_POLICIES,
+                    help="strict|descriptions_only|neutral: mức phân cấp & mô tả tương phản ACI")
+    ap.add_argument("--workspace", default=None, help="thư mục sandbox cho tool files và bash")
     ap.add_argument("--loop", default=None, help="on|off")
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--world", default=None, help="on (SQLite thật) | off (FakeWorld in-memory)")
@@ -120,6 +127,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     max_steps = int(pick(a.max_steps, "max_steps", "MAX_STEPS", 8))
     world = _onoff(pick(a.world, "world", "WORLD", True))
     db = str(pick(a.db, "db", "DB_PATH", "todo.db"))
+    workspace = str(pick(a.workspace, "workspace", "WORKSPACE_DIR", "workspace"))
+    tool_policy = normalize_tool_policy(str(pick(a.tool_policy, "tool_policy", "TOOL_POLICY", "strict")))
     memory_short = _onoff(pick(a.memory_short, "memory_short", "MEMORY_SHORT", True))
     memory_budget = int(pick(a.memory_budget, "memory_budget", "MEMORY_BUDGET", 4000))
     memory_long = _onoff(pick(a.memory_long, "memory_long", "MEMORY_LONG", False))
@@ -139,7 +148,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
 
     cfg = AgentConfig(
         provider=provider, tools=tools, loop=loop, max_steps=max_steps,
-        world=world, db=db, memory_short=memory_short, memory_budget=memory_budget,
+        world=world, db=db, workspace=workspace, tool_policy=tool_policy,
+        memory_short=memory_short, memory_budget=memory_budget,
         memory_long=memory_long, lang=lang, peers=peers, peer_mode=peer_mode,
         max_rounds=max_rounds, peer_provider=peer_provider, trace=trace, color=color, config_source=src,
     )

@@ -4,18 +4,25 @@
 # (Vẫn có thể ghi đè tạm thời bằng cờ CLI, ví dụ: --loop=off hoặc --config other.toml)
 
 # LLM provider: "gemini" | "anthropic" | "ollama" | "" (để trống = lấy LLM_PROVIDER trong .env)
-provider = ""
+provider = "ollama"
 
-# Các nhóm tool được bật: "calc", "time", "todo", "memory" (cần memory_long = true) (để [] = tắt toàn bộ Tools)
-tools = ["todo", "calc", "time", "memory"]
+# Các nhóm tool được bật: "calc", "time", "todo", "memory", "files", "bash" (để [] = tắt toàn bộ Tools)
+tools = ["files", "bash", "todo", "calc", "time", "memory"]
+
+# Chính sách phân cấp ACI (khi bật files/bash):
+#   "strict"            = quy tắc phân cấp trong system prompt + mô tả tương phản ở từng tool
+#   "descriptions_only" = chỉ giữ mô tả tương phản ở từng tool (bỏ khối phân cấp ở system prompt)
+#   "neutral"           = mô tả trung tính, không phân cấp (dùng để đối chứng A/B)
+tool_policy = "strict"
 
 # Agent loop: true = chạy vòng lặp tới khi có câu trả lời; false = chỉ gọi LLM 1 lần rồi dừng
 loop = true
 max_steps = 8
 
-# Thế giới bên ngoài: true = dùng SQLite thật + ghi file ./out/; false = FakeWorld in-memory
+# Thế giới bên ngoài: true = dùng SQLite thật + ghi file ./out/ + sandbox ./workspace/; false = in-memory/temp
 world = true
 db = "todo.db"
+workspace = "workspace"
 
 # Short-term memory: true = nhớ lịch sử giữa các lượt REPL; false = mỗi lượt độc lập (quên hết)
 memory_short = true

@@ -7,13 +7,15 @@ from .config import parse_args
 from .llm.base import make_client
 from .memory import ConversationMemory, LongMemory
 from .peer_room import VALID_PEER_MODES, PeerRoom, PeerTurn, RoomResult
-from .tools import build_registry
+from .tools import VALID_TOOL_POLICIES, build_registry, normalize_tool_policy
 from .world.db import TodoWorld
+from .world.files import FileWorld
 
 _REPL_HELP = """Các lệnh REPL (chạy trực tiếp, không gọi LLM):
   /help                      xem danh sách lệnh này
   /lang [vi|en|auto]         xem hoặc đổi ngôn ngữ trả lời (tiếng Việt / tiếng Anh / tự động)
   /peers [off|verify|collab] xem hoặc bật/tắt chế độ 2 agent ngang hàng (PeerRoom)
+  /policy [strict|descriptions_only|neutral] xem hoặc đổi chính sách phân cấp ACI tool vs bash
   /reset                     xoá short-term memory (lịch sử hội thoại)
   /todos [all|open|done|overdue]  xem danh sách todos
   /memories                  xem danh sách long-term memories
@@ -42,11 +44,15 @@ def _print_peer_turn(turn: PeerTurn) -> None:
     print(f"\n{header}{badge} {turn.text}")
 
 
-def build_agent(cfg, llm=None, peer_llm=None, world=None, memory=None, long_memory=None) -> tuple[Agent | PeerRoom, TodoWorld | None]:
+def build_agent(cfg, llm=None, peer_llm=None, world=None, memory=None, long_memory=None,
+                file_world=None) -> tuple[Agent | PeerRoom, TodoWorld | None]:
     llm = llm or make_client(cfg.provider)
     if world is None and "todo" in cfg.tools:
         world = TodoWorld(db_path=cfg.db, persistent=cfg.world)
         world.seed_if_empty()
+    if file_world is None and any(t in cfg.tools for t in ("files", "bash")):
+        file_world = FileWorld(root=cfg.workspace, persistent=cfg.world)
+        file_world.seed_if_empty()
     if memory is None and cfg.memory_short:
         memory = ConversationMemory(cfg.memory_budget)
     if long_memory is None and cfg.memory_long:
@@ -55,20 +61,26 @@ def build_agent(cfg, llm=None, peer_llm=None, world=None, memory=None, long_memo
     if long_memory is None and "memory" in tools:
         print(colors.paint("(--memory-long=off: bỏ tool group 'memory', không đăng ký remember/recall)", colors.YELLOW))
         tools = [t for t in tools if t != "memory"]
-    registry = build_registry(tools, world=world, long_memory=long_memory)
+    registry = build_registry(tools, world=world, long_memory=long_memory,
+                              file_world=file_world, tool_policy=cfg.tool_policy)
 
     if not cfg.peers:
         agent = Agent(llm, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
-                      memory=memory, long_memory=long_memory, lang=cfg.lang)
+                      memory=memory, long_memory=long_memory, lang=cfg.lang,
+                      tool_policy=cfg.tool_policy)
+        agent.file_world = file_world
         return agent, world
 
     llm_b = peer_llm or (make_client(cfg.peer_provider) if cfg.peer_provider else llm)
     agent_a = Agent(llm, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
-                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentA")
+                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentA",
+                    tool_policy=cfg.tool_policy)
     agent_b = Agent(llm_b, tools=registry, loop=cfg.loop, max_steps=cfg.max_steps,
-                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentB")
+                    memory=None, long_memory=long_memory, lang=cfg.lang, name="AgentB",
+                    tool_policy=cfg.tool_policy)
     room = PeerRoom(agent_a, agent_b, mode=cfg.peer_mode, max_rounds=cfg.max_rounds,
                     memory=memory, lang=cfg.lang, on_turn=_print_peer_turn)
+    room.file_world = file_world
     return room, world
 
 
@@ -138,7 +150,8 @@ def _handle_command(cmd: str, cfg, agent: Agent | PeerRoom, world: TodoWorld | N
         elif arg.lower() == "off":
             cfg.peers = False
             agent, _ = build_agent(cfg, llm=agent.llm, world=world, memory=agent.memory,
-                                   long_memory=agent.long_memory)
+                                   long_memory=agent.long_memory,
+                                   file_world=getattr(agent, "file_world", None))
             print(colors.paint("(đã tắt Peers — chuyển về chế độ 1 Agent)", colors.GREEN))
         elif arg.lower() in VALID_PEER_MODES:
             cfg.peers = True
@@ -147,10 +160,26 @@ def _handle_command(cmd: str, cfg, agent: Agent | PeerRoom, world: TodoWorld | N
                 agent.set_mode(cfg.peer_mode)
             else:
                 agent, _ = build_agent(cfg, llm=agent.llm, world=world, memory=agent.memory,
-                                       long_memory=agent.long_memory)
+                                       long_memory=agent.long_memory,
+                                       file_world=getattr(agent, "file_world", None))
             print(colors.paint(f"(đã bật Peers: mode={cfg.peer_mode}, max_rounds={cfg.max_rounds})", colors.GREEN))
         else:
             print(colors.paint(f"Cú pháp: /peers off | {' | '.join(VALID_PEER_MODES)}", colors.RED))
+    elif name == "/policy":
+        if not arg:
+            print(colors.paint(
+                f"Tool policy hiện tại: {cfg.tool_policy} (chọn: {', '.join(VALID_TOOL_POLICIES)})",
+                colors.DIM,
+            ))
+        else:
+            try:
+                cfg.tool_policy = normalize_tool_policy(arg)
+                agent, _ = build_agent(cfg, llm=agent.llm, world=world, memory=agent.memory,
+                                       long_memory=agent.long_memory,
+                                       file_world=getattr(agent, "file_world", None))
+                print(colors.paint(f"(đã đổi tool_policy sang: {cfg.tool_policy})", colors.GREEN))
+            except ValueError as e:
+                print(colors.paint(str(e), colors.RED))
     elif name == "/reset":
         if agent.memory:
             agent.memory.clear()

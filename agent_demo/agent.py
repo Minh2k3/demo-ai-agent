@@ -5,7 +5,7 @@ from datetime import date
 from . import agent_trace
 from .llm.base import LLMClient, Message
 from .memory import ConversationMemory, LongMemory
-from .tools import ToolRegistry
+from .tools import ToolRegistry, normalize_tool_policy
 
 VALID_LANGS = ("vi", "en", "auto")
 
@@ -78,13 +78,15 @@ class Agent:
 
     def __init__(self, llm: LLMClient, tools: ToolRegistry | None = None, loop: bool = True,
                  max_steps: int = 8, system: str | None = None, memory: ConversationMemory | None = None,
-                 long_memory: LongMemory | None = None, lang: str = "vi", name: str = "Agent"):
+                 long_memory: LongMemory | None = None, lang: str = "vi", name: str = "Agent",
+                 tool_policy: str = "strict"):
         self.llm, self.tools, self.loop, self.max_steps = llm, tools, loop, max_steps
         self.memory = memory  # None = short-term memory TẮT
         self.long_memory = long_memory  # None = long-term memory TẮT
         self._custom_system = system
         self.lang = normalize_lang(lang)
         self.name = name
+        self.tool_policy = normalize_tool_policy(tool_policy)
         self.system = system if system is not None else default_system(self.lang)
 
     def set_lang(self, lang: str) -> str:
@@ -97,14 +99,20 @@ class Agent:
         if reset_trace:
             agent_trace.reset_step()
         base_system = self.system
+        extra = ""
+        if self.tool_policy == "strict" and self.tools:
+            policy = self.tools.policy_prompt(lang=self.lang)
+            if policy:
+                extra += policy
         if self.long_memory:  # nạp facts đã lưu vào system prompt
             facts = self.long_memory.as_prompt(lang=self.lang)
             agent_trace.log(self.name, self.long_memory.label, "load facts", facts.strip() or "(chưa có ký ức)")
             hint = (_MEMORY_HINTS[self.lang]
                     if self.tools and "remember" in self.tools.names() else "")
-            self.system = base_system + hint + facts
+            extra += hint + facts
         else:
             agent_trace.log(self.name, "[skipped]", "MemoryLong disabled", "không nạp facts, không có remember/recall")
+        self.system = base_system + extra
         try:
             return self._run_turn(user_input, log_cli=reset_trace)
         finally:
