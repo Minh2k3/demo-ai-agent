@@ -1,5 +1,7 @@
 # Kế hoạch: Demo AI Agent tự xây (1 ngày, không framework)
 
+> **Lưu ý lịch sử:** Đây là bản kế hoạch xây dựng ban đầu theo từng phase (cấu trúc phẳng). Sau khi hoàn thiện Phase 0–8, codebase đã được tái cấu trúc sang **Modular Architecture** — xem tài liệu kiến trúc hiện hành tại [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Mục tiêu & quyết định đã chốt
 - **Use case:** Trợ lý quản lý TODO (vd: *"dời mọi việc quá hạn sang thứ Hai rồi tóm tắt cho tôi"* → cần list → update × N → summarize = vòng lặp nhiều bước).
 - **LLM:** Claude + Gemini (API key) + Ollama (OpenAI-compatible, model có tool calling như `qwen2.5:7b` / `llama3.1`).

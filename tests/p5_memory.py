@@ -7,11 +7,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from agent_demo.agent import Agent
+from agent_demo.runtime.agent import Agent
 from agent_demo.llm.base import LLMClient, LLMResponse, Message, make_client
 from agent_demo.memory import ConversationMemory
 from agent_demo.tools import ToolCall, build_registry
-from agent_demo.world.db import TodoWorld
+from agent_demo.world.todo import TodoWorld
 
 
 class ScriptedLLM(LLMClient):

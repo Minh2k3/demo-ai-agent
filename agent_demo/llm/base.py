@@ -2,32 +2,9 @@
 import os
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 
-from .. import agent_trace
-
-
-@dataclass
-class Message:
-    """Format chuẩn nội bộ. content là str, hoặc list block:
-      {"type":"text","text":...}
-      {"type":"tool_use","id","name","input","meta"?}      (trong message assistant)
-      {"type":"tool_result","tool_use_id","name","content"} (trong message user)
-    Mỗi adapter dịch format này sang format riêng của provider."""
-    role: str  # "user" | "assistant"  (system truyền riêng)
-    content: str | list
-
-
-def blocks(m: "Message") -> list[dict]:
-    return [{"type": "text", "text": m.content}] if isinstance(m.content, str) else m.content
-
-
-@dataclass
-class LLMResponse:
-    text: str
-    tool_calls: list = field(default_factory=list)  # Phase 2
-    stop_reason: str = ""
-    usage: dict = field(default_factory=dict)
+from ..core.types import LLMResponse, Message, blocks
+from ..observability import trace
 
 
 class LLMClient(ABC):
@@ -44,7 +21,7 @@ class LLMClient(ABC):
              caller: str = "Caller") -> LLMResponse:
         t0 = time.perf_counter()
         resp = self._call(messages, system, tools)
-        agent_trace.log(
+        trace.log(
             caller, f"LLM[{self.name}:{self.model}]",
             {"system": system, "messages": [(m.role, m.content) for m in messages],
              "tools": [t.name for t in tools] if tools else "OFF"},

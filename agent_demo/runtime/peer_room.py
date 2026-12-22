@@ -1,26 +1,16 @@
 """Phase 7 - PeerRoom: điều phối 2 agent ngang hàng tự trao đổi (verify / collab) và chốt đáp án."""
 import re
-from dataclasses import dataclass, field
 from typing import Callable
 
-from . import agent_trace
-from .agent import Agent, normalize_lang
-from .llm.base import Message
-from .memory import ConversationMemory
-
-VALID_PEER_MODES = ("verify", "collab")
+from ..core.types import VALID_PEER_MODES, Message, PeerTurn, RoomResult, normalize_lang, normalize_peer_mode
+from ..memory.short_term import ConversationMemory
+from ..observability import trace
+from .agent import Agent
 
 _AGREE_RE = re.compile(
     r"^\s*(?:[*_`]+\s*)?\[AGREE\](?:\s*[*_`]+)?(?:[ \t]*:[ \t]*|[ \t]+[\-–—][ \t]+)?\s*",
     re.IGNORECASE,
 )
-
-
-def normalize_peer_mode(mode: str | None) -> str:
-    val = (mode or "verify").strip().lower()
-    if val not in VALID_PEER_MODES:
-        raise ValueError(f"peer_mode không hợp lệ: '{mode}'. Chọn một trong: {', '.join(VALID_PEER_MODES)}")
-    return val
 
 
 def _parse_agreement(text: str) -> tuple[bool, str]:
@@ -29,24 +19,6 @@ def _parse_agreement(text: str) -> tuple[bool, str]:
     if not m:
         return False, (text or "").strip()
     return True, (text or "")[m.end():].strip()
-
-
-@dataclass
-class PeerTurn:
-    round: int
-    speaker: str
-    text: str
-    agreed: bool
-    steps: int
-    stop_reason: str
-
-
-@dataclass
-class RoomResult:
-    answer: str
-    steps: int
-    stop_reason: str  # consensus | max_rounds | single_shot
-    turns: list[PeerTurn] = field(default_factory=list)
 
 
 def _format_history(history: list[Message]) -> str:
@@ -150,14 +122,14 @@ class PeerRoom:
         return "\n\n".join(parts)
 
     def run(self, user_input: str) -> RoomResult:
-        agent_trace.reset_step()
+        trace.reset_step()
         if self.memory:
             history = self.memory.load()
             history_block = _format_history(history)
         else:
             history_block = ""
-            agent_trace.log("PeerRoom", "[skipped]", "MemoryShort disabled",
-                            "mỗi lượt là hội thoại mới, không có lịch sử")
+            trace.log("PeerRoom", "[skipped]", "MemoryShort disabled",
+                      "mỗi lượt là hội thoại mới, không có lịch sử")
 
         turns: list[PeerTurn] = []
         total_steps = 0
@@ -190,8 +162,8 @@ class PeerRoom:
                 stop_reason=res.stop_reason,
             )
             turns.append(turn)
-            agent_trace.log("PeerRoom", speaker.name, f"round {round_idx} ({self.mode})",
-                            {"agreed": agreed, "steps": res.steps, "text": display_text})
+            trace.log("PeerRoom", speaker.name, f"round {round_idx} ({self.mode})",
+                      {"agreed": agreed, "steps": res.steps, "text": display_text})
             if self.on_turn:
                 self.on_turn(turn)
 
@@ -210,10 +182,13 @@ class PeerRoom:
         if self.memory:
             self.memory.save([Message("user", user_input), Message("assistant", final_answer)])
 
-        agent_trace.log("CLI", "PeerRoom.run", user_input, {
+        trace.log("CLI", "PeerRoom.run", user_input, {
             "answer": final_answer,
             "rounds": len(turns),
             "steps": total_steps,
             "stop": stop_reason,
         })
         return RoomResult(final_answer, total_steps, stop_reason, turns)
+
+
+__all__ = ["PeerRoom", "PeerTurn", "RoomResult", "VALID_PEER_MODES", "normalize_peer_mode"]

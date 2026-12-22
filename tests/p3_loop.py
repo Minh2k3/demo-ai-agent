@@ -8,7 +8,7 @@ import sys
 
 import httpx
 
-from agent_demo.agent import Agent
+from agent_demo.runtime.agent import Agent
 from agent_demo.llm.base import LLMClient, LLMResponse, Message, make_client
 from agent_demo.tools import ToolCall, build_registry
 

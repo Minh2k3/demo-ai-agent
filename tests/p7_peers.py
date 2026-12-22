@@ -6,13 +6,12 @@
 import os
 import sys
 
-from agent_demo import agent_trace
-from agent_demo.agent import Agent
-from agent_demo.config import parse_args
+from agent_demo.cli.repl import handle_command
+from agent_demo.core.config import parse_args
 from agent_demo.llm.base import LLMClient, LLMResponse, make_client
-from agent_demo.main import _handle_command, build_agent
 from agent_demo.memory import ConversationMemory
-from agent_demo.peer_room import PeerRoom, normalize_peer_mode
+from agent_demo.observability import trace as agent_trace
+from agent_demo.runtime import Agent, AgentSession, PeerRoom, normalize_peer_mode
 from agent_demo.tools import ToolCall, build_registry
 
 
@@ -180,18 +179,19 @@ def test_config_and_build_agent():
     cfg_off, _ = parse_args(["--peers=off", "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama"])
     assert cfg_off.peers is False
     assert "Peers=OFF" in cfg_off.describe(c_ollama)
-    runner_off, _ = build_agent(cfg_off)
-    assert isinstance(runner_off, Agent), type(runner_off)
+    with AgentSession(cfg_off) as sess_off:
+        assert isinstance(sess_off.runner, Agent), type(sess_off.runner)
 
     cfg_same, _ = parse_args([
         "--peers=on", "--peer-mode=verify", "--max-rounds=4",
         "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama",
     ])
-    runner_same, _ = build_agent(cfg_same)
-    assert isinstance(runner_same, PeerRoom), type(runner_same)
-    assert runner_same.agent_a.tools is runner_same.agent_b.tools
-    assert runner_same.agent_a.llm is runner_same.agent_b.llm
-    assert runner_same.agent_a.memory is None and runner_same.agent_b.memory is None
+    with AgentSession(cfg_same) as sess_same:
+        runner_same = sess_same.runner
+        assert isinstance(runner_same, PeerRoom), type(runner_same)
+        assert runner_same.agent_a.tools is runner_same.agent_b.tools
+        assert runner_same.agent_a.llm is runner_same.agent_b.llm
+        assert runner_same.agent_a.memory is None and runner_same.agent_b.memory is None
 
     cfg_diff, _ = parse_args([
         "--peers=on", "--peer-mode=collab", "--max-rounds=6",
@@ -200,14 +200,15 @@ def test_config_and_build_agent():
     ])
     assert cfg_diff.peers is True and cfg_diff.peer_mode == "collab" and cfg_diff.max_rounds == 6
     assert cfg_diff.peer_provider == "gemini:gemini-2.5-flash"
-    runner_diff, _ = build_agent(cfg_diff)
-    assert isinstance(runner_diff, PeerRoom)
-    assert runner_diff.agent_a.llm.name == "openai_compat" and runner_diff.agent_a.llm.model == "qwen2.5:7b"
-    assert runner_diff.agent_b.llm.name == "gemini" and runner_diff.agent_b.llm.model == "gemini-2.5-flash"
-    assert runner_diff.agent_a.llm is not runner_diff.agent_b.llm
-    desc = cfg_diff.describe(runner_diff.agent_a.llm, peer_llm=runner_diff.agent_b.llm)
-    assert "Peers=on(mode=collab,max_rounds=6)" in desc, desc
-    assert "A:openai_compat:qwen2.5:7b" in desc and "B:gemini:gemini-2.5-flash" in desc, desc
+    with AgentSession(cfg_diff) as sess_diff:
+        runner_diff = sess_diff.runner
+        assert isinstance(runner_diff, PeerRoom)
+        assert runner_diff.agent_a.llm.name == "openai_compat" and runner_diff.agent_a.llm.model == "qwen2.5:7b"
+        assert runner_diff.agent_b.llm.name == "gemini" and runner_diff.agent_b.llm.model == "gemini-2.5-flash"
+        assert runner_diff.agent_a.llm is not runner_diff.agent_b.llm
+        desc = sess_diff.describe()
+        assert "Peers=on(mode=collab,max_rounds=6)" in desc, desc
+        assert "A:openai_compat:qwen2.5:7b" in desc and "B:gemini:gemini-2.5-flash" in desc, desc
 
 
 def test_agree_preserves_negative_and_bullets():
@@ -243,20 +244,21 @@ def test_repl_peers_and_cli_edge_cases():
     assert cfg_clamp.max_rounds == 2
 
     cfg, _ = parse_args(["--peers=off", "--tools=calc", "--world=off", "--memory-long=off", "--provider=ollama"])
-    runner, world = build_agent(cfg)
-    assert isinstance(runner, Agent)
+    with AgentSession(cfg) as session:
+        runner = session.runner
+        assert isinstance(runner, Agent)
 
-    handled, runner2 = _handle_command("/peers invalid", cfg, runner, world)
-    assert handled and runner2 is runner
+        handled = handle_command("/peers invalid", session)
+        assert handled and session.runner is runner
 
-    handled, runner_v = _handle_command("/peers verify", cfg, runner, world)
-    assert handled and isinstance(runner_v, PeerRoom) and runner_v.mode == "verify"
+        handled = handle_command("/peers verify", session)
+        assert handled and isinstance(session.runner, PeerRoom) and session.runner.mode == "verify"
 
-    handled, runner_c = _handle_command("/peers collab", cfg, runner_v, world)
-    assert handled and isinstance(runner_c, PeerRoom) and runner_c.mode == "collab"
+        handled = handle_command("/peers collab", session)
+        assert handled and isinstance(session.runner, PeerRoom) and session.runner.mode == "collab"
 
-    handled, runner_off = _handle_command("/peers off", cfg, runner_c, world)
-    assert handled and isinstance(runner_off, Agent)
+        handled = handle_command("/peers off", session)
+        assert handled and isinstance(session.runner, Agent)
 
     # single_shot early stop inside PeerRoom
     reg = build_registry(["calc"])

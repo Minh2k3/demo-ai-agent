@@ -1,5 +1,5 @@
 """Phase 0: python -m tests.p0_trace"""
-from agent_demo import agent_trace as t
+from agent_demo.observability import trace as t
 
 t.log("A", "B", {"x": 1}, {"y": 2}, 3)
 

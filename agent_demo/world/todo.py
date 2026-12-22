@@ -1,4 +1,4 @@
-"""Phase 4 - Thế giới bên ngoài: SQLite (bảng todos) + file export trong ./out/.
+"""Phase 4 - TodoWorld: SQLite (bảng todos) + file export trong ./out/.
 
 Khi persistent=False (--world=off): dùng SQLite in-memory và không ghi file ra ổ đĩa (FakeWorld).
 """
@@ -7,18 +7,20 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from .. import agent_trace
+from ..observability import trace
+from .sqlite import open_sqlite
 
 
 class TodoWorld:
-    def __init__(self, db_path: str = "todo.db", out_dir: str = "out", persistent: bool = True):
+    def __init__(self, db_path: str = "todo.db", out_dir: str = "out", persistent: bool = True,
+                 conn: sqlite3.Connection | None = None):
         self.persistent = persistent
         self.db_path = db_path if persistent else ":memory:"
         self.out_dir = Path(out_dir)
         self.fake_files: dict[str, str] = {}  # chỉ dùng khi persistent=False
         self.label = f"World.SQLite({db_path})" if persistent else "World.FakeMemory"
-        self.conn = sqlite3.connect(self.db_path)
-        self.conn.row_factory = sqlite3.Row
+        self._owns_conn = conn is None
+        self.conn = conn if conn is not None else open_sqlite(db_path, persistent=persistent)
         self.conn.execute(
             """CREATE TABLE IF NOT EXISTS todos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,7 +32,8 @@ class TodoWorld:
         self.conn.commit()
 
     def close(self) -> None:
-        self.conn.close()
+        if self._owns_conn:
+            self.conn.close()
 
     def seed_if_empty(self) -> int:
         """Tạo vài todo mẫu (có cả việc quá hạn) nếu bảng đang trống."""
@@ -49,7 +52,7 @@ class TodoWorld:
         return len(samples)
 
     def _trace(self, op: str, inp, out, t0: float):
-        agent_trace.log(f"Tool.{op}", self.label, inp, out, (time.perf_counter() - t0) * 1000)
+        trace.log(f"Tool.{op}", self.label, inp, out, (time.perf_counter() - t0) * 1000)
         return out
 
     def add_todo(self, title: str, due: str = "") -> str:
@@ -132,55 +135,3 @@ class TodoWorld:
         target.write_text(content, encoding="utf-8")
         return self._trace("export_summary", {"filename": str(target)},
                            f"Exported {target} ({len(content)} chars)", t0)
-
-
-def register_todo_tools(registry, world: TodoWorld) -> None:
-    """Đăng ký 5 tool thao tác với TodoWorld vào ToolRegistry."""
-
-    def add_todo(title: str, due: str = "") -> str:
-        """Add a new task to the TODO list.
-
-        Args:
-            title: task title
-            due: optional due date in YYYY-MM-DD format
-        """
-        return world.add_todo(title, due)
-
-    def list_todos(filter: str = "all") -> str:
-        """List existing TODO tasks.
-
-        Args:
-            filter: one of 'all', 'open', 'done', or 'overdue'
-        """
-        return world.list_todos(filter)
-
-    def update_todo(todo_id: int, title: str = "", due: str = "", status: str = "") -> str:
-        """Update the title, due date, or status of a task by ID.
-
-        Args:
-            todo_id: numeric ID of the task to update
-            title: new title (leave empty to keep current)
-            due: new due date in YYYY-MM-DD format (leave empty to keep current)
-            status: new status 'open' or 'done' (leave empty to keep current)
-        """
-        return world.update_todo(todo_id, title, due, status)
-
-    def delete_todo(todo_id: int) -> str:
-        """Delete a TODO task by ID.
-
-        Args:
-            todo_id: numeric ID of the task to delete
-        """
-        return world.delete_todo(todo_id)
-
-    def export_summary(filename: str, content: str) -> str:
-        """Export markdown summary content to a .md file inside ./out/.
-
-        Args:
-            filename: simple filename, e.g. 'summary.md' (no directory path)
-            content: markdown content to write
-        """
-        return world.export_summary(filename, content)
-
-    for fn in (add_todo, list_todos, update_todo, delete_todo, export_summary):
-        registry.register(fn)

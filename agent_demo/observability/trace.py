@@ -1,7 +1,6 @@
 """Phase 0 - Trace: in ra "ai gọi ai, input/output là gì".
 
-(Đặt tên agent_trace để không đụng module stdlib `trace`.)
-Bật/tắt bằng biến môi trường TRACE=1 (mặc định bật).
+Bật/tắt bằng biến môi trường TRACE=1 (mặc định bật) hoặc observability.trace.configure(bool).
 """
 import functools
 import json
@@ -11,9 +10,18 @@ import time
 from . import colors
 
 _step = 0
+_enabled_override: bool | None = None
+
+
+def configure(is_enabled: bool | None = None) -> None:
+    """Đặt trạng thái bật/tắt trace tường minh (None = quay lại đọc env TRACE)."""
+    global _enabled_override
+    _enabled_override = is_enabled
 
 
 def enabled() -> bool:
+    if _enabled_override is not None:
+        return _enabled_override
     return os.getenv("TRACE", "1") != "0"
 
 

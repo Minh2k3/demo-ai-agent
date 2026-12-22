@@ -5,9 +5,14 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .agent import VALID_LANGS, normalize_lang
-from .peer_room import VALID_PEER_MODES, normalize_peer_mode
-from .tools import VALID_TOOL_POLICIES, normalize_tool_policy
+from .types import (
+    VALID_LANGS,
+    VALID_PEER_MODES,
+    VALID_TOOL_POLICIES,
+    normalize_lang,
+    normalize_peer_mode,
+    normalize_tool_policy,
+)
 
 DEFAULT_CONFIG_FILE = "config.toml"
 
@@ -139,12 +144,6 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     peer_provider = pick(a.peer_provider, "peer_provider", "PEER_PROVIDER", None)
     trace = _onoff(pick(a.trace, "trace", "TRACE", True))
     color = _parse_color(pick(a.color, "color", "COLOR", "auto"))
-
-    os.environ["TRACE"] = "1" if trace else "0"
-    if color == "off":
-        os.environ["COLOR"] = "0"
-    elif color == "on":
-        os.environ["COLOR"] = "1"
 
     cfg = AgentConfig(
         provider=provider, tools=tools, loop=loop, max_steps=max_steps,

@@ -17,11 +17,19 @@ MAGENTA = "\033[95m"  # tím (memory)
 CYAN = "\033[96m"
 GRAY = "\033[90m"
 
+_mode_override: str | None = None
+
+
+def configure(mode: str | None = None) -> None:
+    """Đặt chế độ màu ('auto' | 'on' | 'off' | None)."""
+    global _mode_override
+    _mode_override = mode
+
 
 def enabled() -> bool:
     if os.getenv("NO_COLOR"):
         return False
-    mode = os.getenv("COLOR", "").strip().lower()
+    mode = (_mode_override if _mode_override is not None else os.getenv("COLOR", "")).strip().lower()
     if mode in {"0", "off", "false", "never"}:
         return False
     if mode in {"1", "on", "true", "always"}:

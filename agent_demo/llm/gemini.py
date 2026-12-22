@@ -1,6 +1,6 @@
 import httpx
 
-from ..tools import ToolCall
+from ..core.types import ToolCall
 
 from .base import LLMClient, LLMResponse, Message, blocks
 

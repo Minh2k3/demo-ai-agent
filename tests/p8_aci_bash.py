@@ -57,7 +57,7 @@ def check_aci_registry():
 
 
 def check_file_world_and_bash():
-    from agent_demo.world.files import FileWorld
+    from agent_demo.world.filesystem import FileWorld
 
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp) / "ws"
@@ -144,9 +144,9 @@ def check_file_world_and_bash():
 
 
 def check_agent_policy_and_loop():
-    from agent_demo.agent import Agent
     from agent_demo.llm.base import LLMClient, LLMResponse
-    from agent_demo.world.files import FileWorld
+    from agent_demo.runtime.agent import Agent
+    from agent_demo.world.filesystem import FileWorld
 
     class CaptureLLM(LLMClient):
         name = "capture"
@@ -196,9 +196,10 @@ def check_agent_policy_and_loop():
 
 
 def check_config_and_cli():
-    from agent_demo.config import parse_args
+    from agent_demo.cli.repl import handle_command
+    from agent_demo.core.config import parse_args
     from agent_demo.llm.base import LLMClient, LLMResponse
-    from agent_demo.main import _handle_command, build_agent
+    from agent_demo.runtime.session import AgentSession
 
     class DummyLLM(LLMClient):
         name = "dummy"
@@ -214,16 +215,16 @@ def check_config_and_cli():
     assert cfg.tool_policy == "strict"
     assert cfg.workspace == "ws_test"
 
-    agent, world = build_agent(cfg, llm=DummyLLM())
-    assert "run_bash" in agent.tools.names() and "read_file" in agent.tools.names()
-    assert agent.tool_policy == "strict"
-    assert "Policy=strict" in cfg.describe(agent.llm)
+    with AgentSession(cfg, llm=DummyLLM()) as session:
+        assert "run_bash" in session.runner.tools.names() and "read_file" in session.runner.tools.names()
+        assert session.runner.tool_policy == "strict"
+        assert "Policy=strict" in session.describe()
 
-    # /policy command switches policy live and rebuilds tool descriptions
-    handled, agent = _handle_command("/policy neutral", cfg, agent, world)
-    assert handled and cfg.tool_policy == "neutral" and agent.tool_policy == "neutral"
-    specs = {s.name: s for s in agent.tools.specs()}
-    assert "DO NOT" not in specs["run_bash"].description
+        # /policy command switches policy live and rebuilds tool descriptions
+        handled = handle_command("/policy neutral", session)
+        assert handled and cfg.tool_policy == "neutral" and session.runner.tool_policy == "neutral"
+        specs = {s.name: s for s in session.runner.tools.specs()}
+        assert "DO NOT" not in specs["run_bash"].description
 
     # Default config.toml includes files and bash
     cfg_default, _ = parse_args([])
@@ -241,9 +242,9 @@ def offline():
 
 def real():
     """Chạy thật với LLM_PROVIDER để quan sát bảng đối chứng Tool vs Bash."""
-    from agent_demo.agent import Agent
     from agent_demo.llm.base import make_client
-    from agent_demo.world.files import FileWorld
+    from agent_demo.runtime.agent import Agent
+    from agent_demo.world.filesystem import FileWorld
 
     policy = "strict"
     for arg in sys.argv[1:]:
