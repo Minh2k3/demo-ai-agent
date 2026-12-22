@@ -77,6 +77,12 @@ class Agent:
                                  system=effective_system, tools=specs, caller=self.name)
 
             if not resp.tool_calls:  # LLM không đòi tool nữa => câu trả lời cuối
+                if not (resp.text or "").strip():
+                    reason = resp.stop_reason or "empty_response"
+                    msg = (f"[Lỗi: LLM không trả về nội dung (stop={reason})]"
+                           if self.lang == "vi" else f"[Error: LLM returned empty response (stop={reason})]")
+                    messages.append(Message("assistant", msg))
+                    return AgentResult(msg, step, "empty_response", messages)
                 messages.append(Message("assistant", resp.text))
                 return AgentResult(resp.text, step, "final", messages)
 

@@ -145,14 +145,19 @@ class PeerRoom:
             total_steps += res.steps
 
             raw_text = (res.answer or "").strip()
-            if round_idx >= 2:
+            other_has_valid = any(t.speaker == other.name and t.stop_reason == "final" and t.text for t in turns)
+            if round_idx >= 2 and res.stop_reason == "final" and other_has_valid:
                 agreed, cleaned = _parse_agreement(raw_text)
             else:
-                # Lượt 1 luôn bỏ qua [AGREE] để agent thứ 2 có ít nhất 1 lượt kiểm chứng/thảo luận
+                # Lượt 1, lượt lỗi (vd empty_response), hoặc khi peer kia chưa có câu trả lời hợp lệ -> không tính [AGREE]
                 _, stripped = _parse_agreement(raw_text)
                 agreed, cleaned = False, stripped or raw_text
 
-            display_text = cleaned if cleaned else (turns[-1].text if turns else raw_text)
+            if agreed:
+                last_valid = next((t.text for t in reversed(turns) if t.stop_reason == "final" and t.text), raw_text)
+                display_text = cleaned if cleaned else last_valid
+            else:
+                display_text = cleaned or raw_text
             turn = PeerTurn(
                 round=round_idx,
                 speaker=speaker.name,
@@ -163,7 +168,7 @@ class PeerRoom:
             )
             turns.append(turn)
             trace.log("PeerRoom", speaker.name, f"round {round_idx} ({self.mode})",
-                      {"agreed": agreed, "steps": res.steps, "text": display_text})
+                      {"agreed": agreed, "steps": res.steps, "stop": res.stop_reason, "text": display_text})
             if self.on_turn:
                 self.on_turn(turn)
 
@@ -176,7 +181,8 @@ class PeerRoom:
                 stop_reason = "consensus"
                 break
         else:
-            final_answer = turns[-1].text if turns else ""
+            valid_turns = [t for t in turns if t.stop_reason == "final" and t.text]
+            final_answer = valid_turns[-1].text if valid_turns else (turns[-1].text if turns else "")
             stop_reason = "max_rounds"
 
         if self.memory:

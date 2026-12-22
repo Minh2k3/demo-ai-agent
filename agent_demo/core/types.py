@@ -73,7 +73,7 @@ class LLMResponse:
 class AgentResult:
     answer: str
     steps: int
-    stop_reason: str  # final | max_steps | loop_detected | single_shot
+    stop_reason: str  # final | max_steps | loop_detected | single_shot | empty_response
     messages: list = field(default_factory=list)
 
 

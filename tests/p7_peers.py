@@ -270,6 +270,47 @@ def test_repl_peers_and_cli_edge_cases():
     assert res.stop_reason == "single_shot" and len(res.turns) == 1, res
 
 
+def test_empty_response_no_false_consensus():
+    # Scenario 1: AgentB bị MALFORMED_RESPONSE ở lượt 2, AgentA cố [AGREE] ở lượt 3 (không được tính),
+    # lượt 4 AgentB phục hồi và đồng thuận thật.
+    llm_a = ScriptedLLM([LLMResponse("216 hours"), LLMResponse("[AGREE] 216 hours")])
+    llm_b = ScriptedLLM([
+        LLMResponse("", stop_reason="MALFORMED_RESPONSE"),
+        LLMResponse("[AGREE] 216.82 hours"),
+    ])
+    room = PeerRoom(
+        Agent(llm_a, lang="en", name="AgentA"),
+        Agent(llm_b, lang="en", name="AgentB"),
+        mode="collab",
+        max_rounds=4,
+        lang="en",
+    )
+    res = room.run("How many hours left?")
+    assert res.stop_reason == "consensus", res
+    assert len(res.turns) == 4, res.turns
+    assert res.turns[1].stop_reason == "empty_response" and not res.turns[1].agreed
+    assert "MALFORMED_RESPONSE" in res.turns[1].text and "216 hours" not in res.turns[1].text
+    assert res.turns[2].agreed is False
+    assert res.turns[3].agreed is True and res.answer == "216.82 hours"
+
+    # Scenario 2: AgentB liên tục lỗi tới max_rounds -> dừng max_rounds, lấy câu trả lời hợp lệ cuối của AgentA.
+    llm_a2 = ScriptedLLM([LLMResponse("216 hours"), LLMResponse("[AGREE] 216 hours")])
+    llm_b2 = ScriptedLLM([
+        LLMResponse("", stop_reason="MALFORMED_RESPONSE"),
+        LLMResponse("", stop_reason="MALFORMED_RESPONSE"),
+    ])
+    room2 = PeerRoom(
+        Agent(llm_a2, lang="en", name="AgentA"),
+        Agent(llm_b2, lang="en", name="AgentB"),
+        mode="collab",
+        max_rounds=4,
+        lang="en",
+    )
+    res2 = room2.run("How many hours left?")
+    assert res2.stop_reason == "max_rounds", res2
+    assert res2.answer == "216 hours", res2.answer
+
+
 def offline():
     test_agent_identity()
     test_verify_consensus_round2()
@@ -284,6 +325,7 @@ def offline():
     test_agree_preserves_negative_and_bullets()
     test_lang_auto_prompt_preserves_user_language()
     test_repl_peers_and_cli_edge_cases()
+    test_empty_response_no_false_consensus()
     print("\nP7 offline OK")
 
 
