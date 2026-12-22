@@ -37,18 +37,23 @@ Dự án xoay quanh bài toán **Trợ lý quản lý công việc (TODO)** nh�
 cd demo-ai-agent
 uv sync
 cp .env.example .env
+cp config.toml.example config.toml
 ```
 
 Chỉnh sửa `.env` với provider và key tương ứng:
 
 ```dotenv
-LLM_PROVIDER=ollama          # anthropic | gemini | ollama
+LLM_PROVIDER=ollama          # anthropic | gemini | ollama | groq | openrouter
 ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-haiku-4-5
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
 OLLAMA_MODEL=qwen2.5:7b
 OLLAMA_URL=http://localhost:11434/v1
+GROQ_API_KEY=
+GROQ_MODEL=llama-3.3-70b-versatile
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=openai/gpt-4o-mini
 TRACE=1
 ```
 
@@ -190,7 +195,7 @@ demo-ai-agent/
 | Cờ CLI | Key trong `config.toml` | Biến môi trường | Mặc định | Ý nghĩa |
 |---|---|---|---|---|
 | `--config <path>` | *(không có)* | *(không có)* | `config.toml` | Chỉ định file cấu hình TOML khác |
-| `--provider` | `provider` | `LLM_PROVIDER` | `ollama` | Chọn LLM backend: `anthropic`, `gemini`, `ollama` (hỗ trợ `provider:model`) |
+| `--provider` | `provider` | `LLM_PROVIDER` | `ollama` | Chọn LLM backend: `anthropic`, `gemini`, `ollama`, `groq`, `openrouter` (hỗ trợ `provider:model`) |
 | `--tools` | `tools` | `TOOLS` | `[]` (`["files","bash","todo","calc","time","memory"]` trong `config.toml`) | Danh sách nhóm tool được bật (`calc`, `time`, `todo`, `memory`, `files`, `bash`); `none` hoặc `[]` để tắt |
 | `--tool-policy` | `tool_policy` | `TOOL_POLICY` | `strict` | Chính sách phân cấp ACI: `strict`, `descriptions_only`, `neutral` |
 | `--workspace` | `workspace` | `WORKSPACE_DIR` | `workspace` | Thư mục sandbox cho `FileWorld` và `BashRunner` |
@@ -244,10 +249,10 @@ demo-ai-agent/
 
 **So sánh 3 adapter (gọi trực tiếp REST API qua `httpx`):**
 
-| Đặc điểm | `AnthropicClient` | `GeminiClient` | `OpenAICompatClient` (Ollama) |
+| Đặc điểm | `AnthropicClient` | `GeminiClient` | `OpenAICompatClient` (Ollama / Groq / OpenRouter) |
 |---|---|---|---|
-| **Endpoint** | `https://api.anthropic.com/v1/messages` | `.../v1beta/models/{model}:generateContent` | `{OLLAMA_URL}/chat/completions` |
-| **Model mặc định** | `claude-haiku-4-5` | `gemini-2.5-flash` | `qwen2.5:7b` |
+| **Endpoint** | `https://api.anthropic.com/v1/messages` | `.../v1beta/models/{model}:generateContent` | `{BASE_URL}/chat/completions` |
+| **Model mặc định** | `claude-haiku-4-5` | `gemini-2.5-flash` | `qwen2.5:7b` / `llama-3.3-70b-versatile` / `openai/gpt-4o-mini` |
 | **System prompt** | Field riêng `system` | Field riêng `systemInstruction` | Message đầu tiên có `role="system"` |
 | **Role assistant** | `"assistant"` | `"model"` | `"assistant"` |
 | **Tool call ID** | Provider trả về | Tự sinh `call_0`, `call_1`, ... (kết quả map theo tên tool) | Provider trả về hoặc tự sinh `call_i` |

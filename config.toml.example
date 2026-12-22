@@ -5,7 +5,7 @@
 #   uv run python -m agent_demo.main
 # (Vẫn có thể ghi đè tạm thời bằng cờ CLI, ví dụ: --loop=off hoặc --config other.toml)
 
-# LLM provider: "gemini" | "anthropic" | "ollama" | "" (để trống = lấy LLM_PROVIDER trong .env)
+# LLM provider: "gemini" | "anthropic" | "ollama" | "groq" | "openrouter" | "" (để trống = lấy LLM_PROVIDER trong .env)
 provider = "ollama"
 
 # Các nhóm tool được bật: "calc", "time", "todo", "memory", "files", "bash" (để [] = tắt toàn bộ Tools)
@@ -42,7 +42,7 @@ peers = false
 peer_mode = "verify"
 # Số lượt trao đổi tối đa giữa 2 agent trong 1 câu hỏi (>= 2)
 max_rounds = 4
-# Provider riêng cho AgentB: "gemini" | "anthropic" | "ollama" | "provider:model" (để trống = dùng chung với provider)
+# Provider riêng cho AgentB: "gemini" | "anthropic" | "ollama" | "groq" | "openrouter" | "provider:model" (để trống = dùng chung với provider)
 peer_provider = ""
 
 # In trace "ai gọi ai, input/output": true | false

@@ -33,7 +33,7 @@ class LLMClient(ABC):
 
 
 def make_client(provider: str | None = None) -> LLMClient:
-    """Chọn provider qua env LLM_PROVIDER = anthropic | gemini | ollama (hỗ trợ cả cú pháp 'provider:model')."""
+    """Chọn provider qua env LLM_PROVIDER = anthropic | gemini | ollama | groq | openrouter (hỗ trợ 'provider:model')."""
     from dotenv import load_dotenv
 
     load_dotenv()
@@ -57,4 +57,28 @@ def make_client(provider: str | None = None) -> LLMClient:
         from .openai_compat import OpenAICompatClient
         return OpenAICompatClient(model_override or os.getenv("OLLAMA_MODEL", "qwen2.5:7b"), None,
                                   base_url=os.getenv("OLLAMA_URL", "http://localhost:11434/v1"))
+    if prov == "groq":
+        from .openai_compat import OpenAICompatClient
+        return OpenAICompatClient(
+            model_override or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            os.getenv("GROQ_API_KEY"),
+            base_url=os.getenv("GROQ_URL", "https://api.groq.com/openai/v1"),
+            timeout=120,
+            name="groq",
+        )
+    if prov == "openrouter":
+        from .openai_compat import OpenAICompatClient
+        extra_headers = {}
+        if site := os.getenv("OPENROUTER_SITE_URL"):
+            extra_headers["HTTP-Referer"] = site
+        if title := os.getenv("OPENROUTER_APP_NAME"):
+            extra_headers["X-Title"] = title
+        return OpenAICompatClient(
+            model_override or os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
+            os.getenv("OPENROUTER_API_KEY"),
+            base_url=os.getenv("OPENROUTER_URL", "https://openrouter.ai/api/v1"),
+            timeout=120,
+            name="openrouter",
+            extra_headers=extra_headers or None,
+        )
     raise ValueError(f"Unknown provider: {raw}")

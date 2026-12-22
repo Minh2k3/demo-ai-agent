@@ -1,6 +1,6 @@
 """Phase 1: LLM stateless.
 
-  python -m tests.p1_llm            # chạy THẬT với LLM_PROVIDER (anthropic|gemini|ollama)
+  python -m tests.p1_llm            # chạy THẬT với LLM_PROVIDER (anthropic|gemini|ollama|groq|openrouter)
   python -m tests.p1_llm --offline  # kiểm tra adapter bằng mock HTTP (không cần key/mạng)
 """
 import sys
@@ -55,6 +55,56 @@ def offline():
     assert seen["gemini"]["contents"][1]["role"] == "model"
     assert "systemInstruction" in seen["gemini"]
     assert seen["openai"]["messages"][0] == {"role": "system", "content": "SYS"}
+
+    # Groq & OpenRouter via make_client (OpenAICompatClient)
+    import os
+    old_env = {k: os.environ.get(k) for k in (
+        "GROQ_API_KEY", "GROQ_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL",
+        "OPENROUTER_SITE_URL", "OPENROUTER_APP_NAME",
+    )}
+    try:
+        os.environ["GROQ_API_KEY"] = "gsk_test"
+        os.environ["GROQ_MODEL"] = "llama-3.3-70b-versatile"
+        os.environ["OPENROUTER_API_KEY"] = "sk_or_test"
+        os.environ["OPENROUTER_MODEL"] = "openai/gpt-4o-mini"
+        os.environ["OPENROUTER_SITE_URL"] = "https://example.local"
+        os.environ["OPENROUTER_APP_NAME"] = "demo-ai-agent"
+
+        groq = make_client("groq")
+        assert isinstance(groq, OpenAICompatClient) and groq.name == "groq"
+        assert groq.base_url == "https://api.groq.com/openai/v1"
+        assert groq.model == "llama-3.3-70b-versatile"
+
+        or_client = make_client("openrouter:meta-llama/llama-3.3-70b-instruct:free")
+        assert isinstance(or_client, OpenAICompatClient) and or_client.name == "openrouter"
+        assert or_client.base_url == "https://openrouter.ai/api/v1"
+        assert or_client.model == "meta-llama/llama-3.3-70b-instruct:free"
+
+        seen_headers = {}
+        def header_handler(tag):
+            def h(req: httpx.Request):
+                seen_headers[tag] = dict(req.headers)
+                return httpx.Response(200, json={
+                    "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+                })
+            return httpx.MockTransport(h)
+
+        groq.transport = header_handler("groq")
+        or_client.transport = header_handler("openrouter")
+        assert groq.chat(msgs, system="SYS", caller="Test").text == "ok"
+        assert or_client.chat(msgs, system="SYS", caller="Test").text == "ok"
+        assert seen_headers["groq"]["authorization"] == "Bearer gsk_test"
+        assert seen_headers["openrouter"]["authorization"] == "Bearer sk_or_test"
+        assert seen_headers["openrouter"]["http-referer"] == "https://example.local"
+        assert seen_headers["openrouter"]["x-title"] == "demo-ai-agent"
+    finally:
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
     print("\nP1 offline OK")
 
 

@@ -94,7 +94,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[AgentConfig, list[str]]:
     ap = argparse.ArgumentParser(prog="agent_demo.main")
     ap.add_argument("question", nargs="*", help="câu hỏi (bỏ trống = REPL)")
     ap.add_argument("--config", default=None, help=f"file config TOML (mặc định tự đọc {DEFAULT_CONFIG_FILE} nếu có)")
-    ap.add_argument("--provider", default=None, help="anthropic|gemini|ollama (hỗ trợ provider:model)")
+    ap.add_argument("--provider", default=None, help="anthropic|gemini|ollama|groq|openrouter (hỗ trợ provider:model)")
     ap.add_argument("--peer-provider", default=None, help="provider[:model] riêng cho AgentB (bỏ trống = dùng chung)")
     ap.add_argument("--peers", default=None, help="on|off: bật chế độ 2 agent ngang hàng (PeerRoom)")
     ap.add_argument("--peer-mode", default=None, choices=VALID_PEER_MODES, help="verify|collab: kiểu thảo luận 2 agent")

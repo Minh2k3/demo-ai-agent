@@ -1,4 +1,4 @@
-"""Dùng cho Ollama / LM Studio / bất kỳ server OpenAI-compatible."""
+"""Dùng cho Ollama / LM Studio / Groq / OpenRouter / bất kỳ server OpenAI-compatible."""
 import json
 
 import httpx
@@ -12,9 +12,19 @@ class OpenAICompatClient(LLMClient):
     name = "openai_compat"
     transport = None
 
-    def __init__(self, model, api_key=None, base_url="http://localhost:11434/v1", timeout=300):
+    def __init__(
+        self,
+        model,
+        api_key=None,
+        base_url="http://localhost:11434/v1",
+        timeout=300,
+        name="openai_compat",
+        extra_headers: dict[str, str] | None = None,
+    ):
         super().__init__(model, api_key, timeout)
         self.base_url = base_url.rstrip("/")
+        self.name = name
+        self.extra_headers = dict(extra_headers or {})
 
     def _msgs(self, messages: list[Message]) -> list[dict]:
         """OpenAI: tool_calls nằm cạnh assistant message; mỗi kết quả là 1 message role='tool' riêng."""
@@ -39,7 +49,9 @@ class OpenAICompatClient(LLMClient):
 
     def _call(self, messages: list[Message], system: str | None, tools=None) -> LLMResponse:
         msgs = ([{"role": "system", "content": system}] if system else []) + self._msgs(messages)  # system nằm TRONG messages
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        headers = dict(self.extra_headers)
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         body = {"model": self.model, "messages": msgs}
         if tools:
             body["tools"] = [{"type": "function", "function": {
@@ -49,9 +61,11 @@ class OpenAICompatClient(LLMClient):
                 r = c.post(f"{self.base_url}/chat/completions",
                            json=body, headers=headers)
         except httpx.ConnectError as e:
-            raise RuntimeError(f"Không kết nối được {self.base_url} - Ollama đã chạy chưa? ({e})")
+            hint = " - Ollama đã chạy chưa?" if self.name == "openai_compat" else ""
+            raise RuntimeError(f"Không kết nối được {self.base_url}{hint} ({e})")
         if r.status_code >= 400:
-            raise RuntimeError(f"OpenAI-compat {r.status_code}: {r.text} (model đã `ollama pull {self.model}` chưa?)")
+            hint = f" (model đã `ollama pull {self.model}` chưa?)" if self.name == "openai_compat" else ""
+            raise RuntimeError(f"{self.name} {r.status_code}: {r.text}{hint}")
         d = r.json()
         ch = d["choices"][0]
         u = d.get("usage", {})
