@@ -18,6 +18,10 @@ __pycache__/
 *.key
 credentials.json
 
+# Local config (dùng config.toml.example làm mẫu)
+config.toml
+!config.toml.example
+
 # Local databases & runtime outputs
 *.db
 *.db-journal

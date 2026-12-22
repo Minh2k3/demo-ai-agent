@@ -1,5 +1,7 @@
-# Cấu hình Agent Demo
-# Chỉnh sửa các giá trị bên dưới rồi chỉ cần chạy:
+# Cấu hình Agent Demo (file mẫu)
+# Sao chép sang config.toml rồi chỉnh sửa theo nhu cầu:
+#   cp config.toml.example config.toml
+# Sau đó chạy:
 #   uv run python -m agent_demo.main
 # (Vẫn có thể ghi đè tạm thời bằng cờ CLI, ví dụ: --loop=off hoặc --config other.toml)
 
